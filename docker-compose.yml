@@ -1,0 +1,33 @@
+version: "3.9"
+
+services:
+  app:
+    build: .
+    container_name: quant-rag-mcp-app
+    ports:
+      - "8080:8080"
+    environment:
+      - OLLAMA_URL=http://host.docker.internal:11434
+      - CHROMA_HOST=http://chroma
+      - CHROMA_PORT=8000
+      - FINQA_INGEST=false
+      - SPRING_AI_OLLAMA_INIT_PULL_MODEL_STRATEGY=never
+    depends_on:
+      chroma:
+        condition: service_started
+    restart: unless-stopped
+
+  chroma:
+    image: ghcr.io/chroma-core/chroma:1.0.0
+    container_name: quant-rag-chroma
+    ports:
+      - "8000:8000"
+    volumes:
+      - chroma-data:/chroma/chroma
+    environment:
+      - IS_PERSISTENT=true
+      - ANONYMIZED_TELEMETRY=false
+    restart: unless-stopped
+
+volumes:
+  chroma-data:

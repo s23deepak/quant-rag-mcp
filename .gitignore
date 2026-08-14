@@ -1,0 +1,35 @@
+# Compiled class files
+target/
+build/
+out/
+*.class
+
+# Maven wrapper (we use system Maven)
+.mvn/wrapper/maven-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+*.iws
+.vscode/
+*.orig
+.project
+.classpath
+.settings/
+.factorypath
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Env / secrets
+.env
+.env.local
+
+# Local data — FinQA dataset lives here but is NOT committed
+data/finqa/*.json
+!data/finqa/.gitkeep

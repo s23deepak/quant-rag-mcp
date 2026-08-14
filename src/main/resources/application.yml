@@ -1,0 +1,77 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: quant-rag-mcp
+
+  ai:
+    # ---------------------------------------------------------------------------
+    # MCP Server: Streamable HTTP on WebMVC. Endpoint: http://localhost:8080/mcp
+    # ---------------------------------------------------------------------------
+    mcp:
+      server:
+        name: quant-rag-mcp
+        version: 0.0.1
+        protocol: STREAMABLE
+        type: SYNC
+        annotation-scanner:
+          enabled: true
+        streamable-http:
+          mcp-endpoint: /mcp
+
+    # ---------------------------------------------------------------------------
+    # Ollama chat + embedding models (fully local, no API key required).
+    # Requires Ollama running at http://localhost:11434 with the models pulled:
+    #   ollama pull qwen2.5:7b
+    #   ollama pull nomic-embed-text
+    # ---------------------------------------------------------------------------
+    ollama:
+      base-url: ${OLLAMA_URL:http://localhost:11434}
+      chat:
+        options:
+          model: ${OLLAMA_CHAT_MODEL:qwen2.5:7b}
+          temperature: 0.2
+      embedding:
+        options:
+          model: ${OLLAMA_EMBED_MODEL:nomic-embed-text}
+      init:
+        pull-model-strategy: when_missing
+
+    # ---------------------------------------------------------------------------
+    # Chroma Vector Store
+    # ---------------------------------------------------------------------------
+    vectorstore:
+      chroma:
+        collection-name: finqa
+        initialize-schema: true
+        client:
+          host: ${CHROMA_HOST:http://localhost}
+          port: ${CHROMA_PORT:8000}
+
+# ---------------------------------------------------------------------------
+# FinQA dataset ingestion
+#   Place train.json (the FinQA train split) at: data/finqa/train.json
+#   Toggle finqa.ingest.enabled to control ingestion on startup.
+# ---------------------------------------------------------------------------
+finqa:
+  dataset:
+    path: ${user.dir}/data/finqa/train.json
+  ingest:
+    enabled: ${FINQA_INGEST:true}
+    batch-size: 200
+    max-records: -1
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,loggers,metrics
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    org.springframework.ai.mcp: INFO
+    com.example.finqa: INFO
