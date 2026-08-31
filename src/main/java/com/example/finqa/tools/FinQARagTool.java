@@ -9,6 +9,8 @@ import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.stereotype.Component;
 
 /**
@@ -22,6 +24,7 @@ import org.springframework.stereotype.Component;
  * Program-of-Thought pattern: <em>retrieve → extract → compute</em>.
  */
 @Component
+@ConditionalOnBean(VectorStore.class)
 public class FinQARagTool {
 
     private final VectorStore vectorStore;
@@ -48,6 +51,9 @@ public class FinQARagTool {
             SearchRequest request = SearchRequest.builder()
                     .query(query)
                     .topK(3)
+                    .filterExpression(new FilterExpressionBuilder()
+                            .eq("source", "finqa")
+                            .build())
                     .build();
 
             String result = vectorStore.similaritySearch(request)

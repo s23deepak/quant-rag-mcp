@@ -49,6 +49,10 @@ spring:
           host: ${CHROMA_HOST:http://localhost}
           port: ${CHROMA_PORT:8000}
 
+  graphql:
+    graphiql:
+      enabled: true
+
 # ---------------------------------------------------------------------------
 # FinQA dataset ingestion
 #   Place train.json (the FinQA train split) at: data/finqa/train.json
@@ -61,6 +65,37 @@ finqa:
     enabled: ${FINQA_INGEST:true}
     batch-size: 200
     max-records: -1
+
+synthetic-filings:
+  ingest:
+    enabled: ${SYNTHETIC_FILINGS_INGEST:true}
+    batch-size: 100
+
+market-data:
+  yahoo:
+    base-url: ${YAHOO_FINANCE_BASE_URL:https://query1.finance.yahoo.com}
+
+fundamentals:
+  provider: ${FUNDAMENTALS_PROVIDER:fmp}
+  timeout-ms: ${FUNDAMENTALS_TIMEOUT_MS:5000}
+  fmp:
+    base-url: ${FMP_BASE_URL:https://financialmodelingprep.com/stable}
+    api-key: ${FMP_API_KEY:}
+  aliases:
+    apple: ${FUNDAMENTALS_ALIAS_APPLE:AAPL}
+    google: ${FUNDAMENTALS_ALIAS_GOOGLE:GOOG}
+    microsoft: ${FUNDAMENTALS_ALIAS_MICROSOFT:MSFT}
+    samsung: ${FUNDAMENTALS_ALIAS_SAMSUNG:005930.KS}
+
+assistant:
+  routing:
+    llm:
+      enabled: ${ASSISTANT_LLM_ROUTING_ENABLED:true}
+      timeout-ms: ${ASSISTANT_LLM_ROUTING_TIMEOUT_MS:10000}
+
+agent:
+  sessions:
+    path: ${AGENT_SESSION_PATH:${user.dir}/data/agent-sessions}
 
 management:
   endpoints:

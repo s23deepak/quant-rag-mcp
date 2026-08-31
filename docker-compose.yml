@@ -12,6 +12,7 @@ services:
       - CHROMA_PORT=8000
       - FINQA_INGEST=false
       - SPRING_AI_OLLAMA_INIT_PULL_MODEL_STRATEGY=never
+      - FMP_API_KEY=${FMP_API_KEY:-}
     depends_on:
       chroma:
         condition: service_started

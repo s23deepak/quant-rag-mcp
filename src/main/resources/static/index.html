@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>QuantRAG Financial Assistant</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+    <main class="shell">
+        <section class="workspace" aria-label="Financial prompt assistant">
+            <header class="topbar">
+                <div>
+                    <p class="eyebrow">QuantRAG MCP</p>
+                    <h1>Financial Assistant</h1>
+                </div>
+                <span class="status-pill" id="status-pill">Ready</span>
+            </header>
+
+            <section class="conversation" id="conversation" aria-live="polite">
+                <article class="message assistant">
+                    <p>Ask for a financial calculation, profitability research memo, or company follow-up over the synthetic filings.</p>
+                </article>
+            </section>
+
+            <form class="composer" id="prompt-form">
+                <label for="prompt">Prompt</label>
+                <div class="input-row">
+                    <textarea id="prompt" name="prompt" rows="3" placeholder="Calculate current ratio with current assets 300 and current liabilities 150"></textarea>
+                    <button type="submit">Ask</button>
+                </div>
+            </form>
+        </section>
+    </main>
+    <script src="/app.js"></script>
+</body>
+</html>

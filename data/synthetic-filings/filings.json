@@ -1,0 +1,182 @@
+[
+  {
+    "docId": "ACME-2021-ANNUAL",
+    "company": "Acme Cloud Systems",
+    "ticker": "ACME",
+    "fiscalYear": 2021,
+    "documentType": "annual_report",
+    "text": "Acme Cloud Systems reported net sales of 900.0 million in fiscal 2021. Operating income was 180.0 million. Net income was 120.0 million. Shareholder equity was 720.0 million. Weighted average shares were 100.0 million.",
+    "facts": {
+      "netSales": 900.0,
+      "operatingIncome": 180.0,
+      "netIncome": 120.0,
+      "shareholderEquity": 720.0,
+      "weightedAverageShares": 100.0
+    }
+  },
+  {
+    "docId": "ACME-2022-ANNUAL",
+    "company": "Acme Cloud Systems",
+    "ticker": "ACME",
+    "fiscalYear": 2022,
+    "documentType": "annual_report",
+    "text": "Acme Cloud Systems reported net sales of 1050.0 million in fiscal 2022. Operating income was 240.0 million. Net income was 170.0 million. Shareholder equity was 840.0 million. Weighted average shares were 105.0 million.",
+    "facts": {
+      "netSales": 1050.0,
+      "operatingIncome": 240.0,
+      "netIncome": 170.0,
+      "shareholderEquity": 840.0,
+      "weightedAverageShares": 105.0
+    }
+  },
+  {
+    "docId": "ACME-2023-ANNUAL",
+    "company": "Acme Cloud Systems",
+    "ticker": "ACME",
+    "fiscalYear": 2023,
+    "documentType": "annual_report",
+    "text": "Acme Cloud Systems reported net sales of 1250.0 million in fiscal 2023. Operating income was 310.0 million. Net income was 220.0 million. Shareholder equity was 980.0 million. Weighted average shares were 110.0 million.",
+    "facts": {
+      "netSales": 1250.0,
+      "operatingIncome": 310.0,
+      "netIncome": 220.0,
+      "shareholderEquity": 980.0,
+      "weightedAverageShares": 110.0
+    }
+  },
+  {
+    "docId": "BETA-2021-ANNUAL",
+    "company": "BetaRetail Holdings",
+    "ticker": "BETA",
+    "fiscalYear": 2021,
+    "documentType": "annual_report",
+    "text": "BetaRetail Holdings reported net sales of 1500.0 million in fiscal 2021. Operating income was 120.0 million. Net income was 75.0 million. Shareholder equity was 650.0 million. Weighted average shares were 80.0 million.",
+    "facts": {
+      "netSales": 1500.0,
+      "operatingIncome": 120.0,
+      "netIncome": 75.0,
+      "shareholderEquity": 650.0,
+      "weightedAverageShares": 80.0
+    }
+  },
+  {
+    "docId": "BETA-2022-ANNUAL",
+    "company": "BetaRetail Holdings",
+    "ticker": "BETA",
+    "fiscalYear": 2022,
+    "documentType": "annual_report",
+    "text": "BetaRetail Holdings reported net sales of 1620.0 million in fiscal 2022. Operating income was 155.0 million. Net income was 98.0 million. Shareholder equity was 705.0 million. Weighted average shares were 82.0 million.",
+    "facts": {
+      "netSales": 1620.0,
+      "operatingIncome": 155.0,
+      "netIncome": 98.0,
+      "shareholderEquity": 705.0,
+      "weightedAverageShares": 82.0
+    }
+  },
+  {
+    "docId": "BETA-2023-ANNUAL",
+    "company": "BetaRetail Holdings",
+    "ticker": "BETA",
+    "fiscalYear": 2023,
+    "documentType": "annual_report",
+    "text": "BetaRetail Holdings reported net sales of 1780.0 million in fiscal 2023. Operating income was 205.0 million. Net income was 130.0 million. Shareholder equity was 760.0 million. Weighted average shares were 83.0 million.",
+    "facts": {
+      "netSales": 1780.0,
+      "operatingIncome": 205.0,
+      "netIncome": 130.0,
+      "shareholderEquity": 760.0,
+      "weightedAverageShares": 83.0
+    }
+  },
+  {
+    "docId": "NWIN-2021-ANNUAL",
+    "company": "Northwind Industrial",
+    "ticker": "NWIN",
+    "fiscalYear": 2021,
+    "documentType": "annual_report",
+    "text": "Northwind Industrial reported net sales of 1100.0 million in fiscal 2021. Operating income was 220.0 million. Net income was 160.0 million. Shareholder equity was 900.0 million. Weighted average shares were 70.0 million.",
+    "facts": {
+      "netSales": 1100.0,
+      "operatingIncome": 220.0,
+      "netIncome": 160.0,
+      "shareholderEquity": 900.0,
+      "weightedAverageShares": 70.0
+    }
+  },
+  {
+    "docId": "NWIN-2022-ANNUAL",
+    "company": "Northwind Industrial",
+    "ticker": "NWIN",
+    "fiscalYear": 2022,
+    "documentType": "annual_report",
+    "text": "Northwind Industrial reported net sales of 1160.0 million in fiscal 2022. Operating income was 226.0 million. Net income was 166.0 million. Shareholder equity was 940.0 million. Weighted average shares were 70.0 million.",
+    "facts": {
+      "netSales": 1160.0,
+      "operatingIncome": 226.0,
+      "netIncome": 166.0,
+      "shareholderEquity": 940.0,
+      "weightedAverageShares": 70.0
+    }
+  },
+  {
+    "docId": "NWIN-2023-ANNUAL",
+    "company": "Northwind Industrial",
+    "ticker": "NWIN",
+    "fiscalYear": 2023,
+    "documentType": "annual_report",
+    "text": "Northwind Industrial reported net sales of 1225.0 million in fiscal 2023. Operating income was 235.0 million. Net income was 172.0 million. Shareholder equity was 990.0 million. Weighted average shares were 71.0 million.",
+    "facts": {
+      "netSales": 1225.0,
+      "operatingIncome": 235.0,
+      "netIncome": 172.0,
+      "shareholderEquity": 990.0,
+      "weightedAverageShares": 71.0
+    }
+  },
+  {
+    "docId": "GOOG-2021-ANNUAL",
+    "company": "Alphabet Inc.",
+    "ticker": "GOOG",
+    "fiscalYear": 2021,
+    "documentType": "annual_report",
+    "text": "Alphabet Inc. reported net sales of 257600.0 million in fiscal 2021. Operating income was 78700.0 million. Net income was 76030.0 million. Shareholder equity was 251600.0 million. Weighted average shares were 13250.0 million.",
+    "facts": {
+      "netSales": 257600.0,
+      "operatingIncome": 78700.0,
+      "netIncome": 76030.0,
+      "shareholderEquity": 251600.0,
+      "weightedAverageShares": 13250.0
+    }
+  },
+  {
+    "docId": "GOOG-2022-ANNUAL",
+    "company": "Alphabet Inc.",
+    "ticker": "GOOG",
+    "fiscalYear": 2022,
+    "documentType": "annual_report",
+    "text": "Alphabet Inc. reported net sales of 282800.0 million in fiscal 2022. Operating income was 74840.0 million. Net income was 59970.0 million. Shareholder equity was 256100.0 million. Weighted average shares were 12960.0 million.",
+    "facts": {
+      "netSales": 282800.0,
+      "operatingIncome": 74840.0,
+      "netIncome": 59970.0,
+      "shareholderEquity": 256100.0,
+      "weightedAverageShares": 12960.0
+    }
+  },
+  {
+    "docId": "GOOG-2023-ANNUAL",
+    "company": "Alphabet Inc.",
+    "ticker": "GOOG",
+    "fiscalYear": 2023,
+    "documentType": "annual_report",
+    "text": "Alphabet Inc. reported net sales of 307400.0 million in fiscal 2023. Operating income was 84290.0 million. Net income was 73790.0 million. Shareholder equity was 283400.0 million. Weighted average shares were 12460.0 million.",
+    "facts": {
+      "netSales": 307400.0,
+      "operatingIncome": 84290.0,
+      "netIncome": 73790.0,
+      "shareholderEquity": 283400.0,
+      "weightedAverageShares": 12460.0
+    }
+  }
+]

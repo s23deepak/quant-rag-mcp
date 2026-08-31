@@ -42,6 +42,12 @@
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
 
+        <!-- GraphQL API for clients that prefer typed query access -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-graphql</artifactId>
+        </dependency>
+
         <!-- Jackson (Spring Boot 4 no longer pulls it transitively from starter-web) -->
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>

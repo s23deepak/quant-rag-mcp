@@ -29,7 +29,10 @@ logs/
 # Env / secrets
 .env
 .env.local
+application-local.yml
+src/main/resources/application-local.yml
 
 # Local data — FinQA dataset lives here but is NOT committed
 data/finqa/*.json
 !data/finqa/.gitkeep
+data/agent-sessions/

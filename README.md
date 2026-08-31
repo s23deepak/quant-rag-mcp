@@ -11,7 +11,293 @@ Built with **Spring Boot 4.0 + Spring AI 2.0.0 + Chroma + Ollama + MCP WebMVC**.
 
 ---
 
+## Spring AI Features Used
+
+This project intentionally uses Spring AI as the integration layer for the
+agentic workflow:
+
+| Spring AI feature | Where it is used | Purpose |
+|-------------------|------------------|---------|
+| MCP annotations | `@McpTool` / `@McpToolParam` on tool classes | Expose financial retrieval, market data, and math tools to MCP clients |
+| Chroma `VectorStore` | FinQA and synthetic filing loaders/retrievers | Store and retrieve financial context with metadata filters |
+| Ollama model starter | `spring-ai-starter-model-ollama` | Local chat and embedding model integration |
+| Spring AI `Document` | FinQA and synthetic filing ingestion | Normalize filing text and citation metadata for vector search |
+| Spring AI `ChatMemory` | Agent session message memory | Store user/assistant conversation turns by `sessionId` |
+
+The application still keeps a custom `AgentSession` because financial research
+requires auditable state beyond chat messages: evidence, extracted values,
+tool-call records, deterministic calculation traces, metrics, and evaluator
+results.
+
+---
+
+## End-User UI
+
+After the server is running, open:
+
+```text
+http://localhost:8080/
+```
+
+The page provides one non-technical prompt box. The browser calls a unified
+assistant endpoint that routes each request to the right workflow:
+
+- simple metric prompts go to deterministic calculation
+- prompt-supplied profitability trends go to the research memo workflow
+- supported synthetic company prompts and follow-ups go to the multi-turn agent
+- configured real-company fundamentals prompts go to the same agent workflow
+
+Example calculation prompt:
+
+```text
+Calculate operating margin with operating income 12,345 and net sales 45,678.
+```
+
+The UI calls:
+
+```http
+POST /api/assistant/chat
+Content-Type: application/json
+
+{
+  "sessionId": "demo-001",
+  "prompt": "Calculate current ratio with current assets 300 and current liabilities 150"
+}
+```
+
+The response includes a `workflow` discriminator (`calculation`, `research`, or
+`agent`), a top-level answer/status, and the structured workflow-specific
+payload. Existing direct endpoints remain available for API clients.
+
+Direct calculation endpoint:
+
+```http
+POST /api/chat
+Content-Type: application/json
+
+{
+  "prompt": "Calculate current ratio with current assets 300 and current liabilities 150"
+}
+```
+
+Direct research endpoint:
+
+```http
+POST /api/research
+Content-Type: application/json
+
+{
+  "prompt": "Analyze profitability from 2018 to 2020 using operating margin with operating income 80 and net sales 400 in 2018, and operating income 120 and net sales 500 in 2020."
+}
+```
+
+The research response includes an analyst memo, metric table, prompt evidence,
+deterministic calculation trace, evaluator status, caveats, and next actions.
+
+Direct agent endpoint:
+
+```http
+POST /api/agent/chat
+Content-Type: application/json
+
+{
+  "sessionId": "demo-001",
+  "message": "Analyze Acme Cloud Systems profitability from 2021 to 2023."
+}
+```
+
+Follow-up requests reuse the same persisted session id:
+
+```http
+POST /api/agent/chat
+Content-Type: application/json
+
+{
+  "sessionId": "demo-001",
+  "message": "Compare that with BetaRetail Holdings."
+}
+```
+
+The agent response includes the final answer, plan steps, retrieved synthetic
+filing evidence, extracted values, deterministic tool calls, calculation trace,
+evaluator status, and next actions. Session snapshots are persisted locally
+under `data/agent-sessions` by default.
+
+Real-company fundamentals use the same response shape. When `FMP_API_KEY` is
+configured, prompts such as the following can retrieve annual income statements,
+extract revenue and operating income, call the Java math tools, and return a
+traceable profitability trend:
+
+```http
+POST /api/assistant/chat
+Content-Type: application/json
+
+{
+  "sessionId": "real-demo-001",
+  "prompt": "Analyze Apple profitability from 2021 to 2023."
+}
+```
+
+If the key is blank, the app still starts and returns a `needs_configuration`
+provider result for real fundamentals. Audi-like companies are not silently
+mapped to quote tickers; without an official-publication source or configured
+fundamentals symbol, the agent returns an unavailable result.
+
+For persistent local development, put your key in the ignored local profile at
+the project root. Keeping it outside `src/main/resources` prevents the key from
+being packaged into the application JAR.
+
+```yaml
+# application-local.yml
+fundamentals:
+  fmp:
+    api-key: your-fmp-key
+```
+
+Run with:
+
+```bash
+mvn spring-boot:run -Dspring-boot.run.profiles=local
+```
+
+Supported prompt calculations:
+
+- Operating margin
+- Debt-to-equity ratio
+- Current ratio
+- Quick ratio
+- Return on equity / ROE
+- Percentage change
+- Earnings per share / EPS
+- P/E ratio
+- EBITDA margin
+
+---
+
+## GraphQL API
+
+GraphQL is available at:
+
+```text
+http://localhost:8080/graphql
+```
+
+GraphiQL is enabled for local exploration at:
+
+```text
+http://localhost:8080/graphiql
+```
+
+Example query:
+
+```graphql
+query {
+  analyzePrompt(prompt: "Calculate operating margin with operating income 25 and net sales 100") {
+    status
+    metric
+    tool
+    result
+    answer
+    extractedNumbers {
+      key
+      value
+    }
+    missingInputs
+  }
+}
+```
+
+Research workflow query:
+
+```graphql
+query {
+  researchCopilot(prompt: "Analyze profitability from 2018 to 2020 using operating margin with operating income 80 and net sales 400 in 2018, and operating income 120 and net sales 500 in 2020.") {
+    status
+    intent
+    memo
+    metrics {
+      metric
+      period
+      result
+      tool
+    }
+    evaluation {
+      status
+      checksPassed
+      warnings
+    }
+  }
+}
+```
+
+GraphQL uses the same prompt analysis service as the REST chat endpoint and UI.
+The research query uses the Research Copilot workflow service.
+
+Agent workflow query:
+
+```graphql
+query {
+  agentChat(
+    sessionId: "graphql-demo"
+    message: "Analyze Acme Cloud Systems profitability from 2021 to 2023."
+  ) {
+    status
+    answer
+    intent
+    plan {
+      id
+      type
+      status
+    }
+    evidence {
+      docId
+      ticker
+      fiscalYear
+    }
+    metrics {
+      company
+      ticker
+      metric
+      period
+      result
+      tool
+    }
+    toolCalls {
+      tool
+      status
+    }
+    evaluation {
+      status
+      warnings
+    }
+  }
+}
+```
+
+Real fundamentals query:
+
+```graphql
+query {
+  financialStatements(symbol: "AAPL", company: "Apple Inc.", startYear: 2021, endYear: 2023) {
+    provider
+    status
+    rows {
+      fiscalYear
+      revenue
+      operatingIncome
+      reportedCurrency
+      sourceLabel
+    }
+  }
+}
+```
+
+---
+
 ## Architecture
+
+See `docs/architecture.md` for the full application architecture, including
+REST, GraphQL, MCP, RAG, and Research Copilot data flows.
 
 ```
 LLM Client (Claude / GPT / Cursor / any MCP client)
@@ -31,6 +317,7 @@ LLM Client (Claude / GPT / Cursor / any MCP client)
 │  @McpTool  calculate-eps                          │
 │  @McpTool  calculate-pe-ratio                     │
 │  @McpTool  calculate-ebitda-margin                │
+│  /api/research ─────► Research Copilot workflow   │
 │  /api/analyze/*  ───────► Demo REST endpoints     │
 │  /actuator/metrics ─────► Micrometer observability│
 └────────────────────────────────────────────────────┘
@@ -102,59 +389,117 @@ while Java tools perform the financial math deterministically.
 
 ---
 
-## Getting Started
+## Running The Application
 
-### 1. Start ChromaDB
+Use this path for local development: run Chroma in Docker, run Ollama on the
+host, and run the Spring Boot app from Maven.
+
+### 1. Start Chroma Only
 
 ```bash
-docker compose up -d
+docker compose up -d chroma
 ```
 
-Chroma will be available at `http://localhost:8000`.
+Chroma will be available at:
 
-### 2. Download the FinQA dataset
-
-Download the FinQA train split (e.g. from HuggingFace) and place it at:
-
-```
-data/finqa/train.json
+```text
+http://localhost:8000
 ```
 
-The file should be a JSON array of records. Each record has:
-- `pre_text`: array of strings (text before the table)
-- `post_text`: array of strings (text after the table)
-- `table`: 2D array of strings (financial table)
-- `qa`: `{ question, program, gold }` — the natural-language question and gold answer
-- `id`: unique identifier
+### 2. Start Ollama And Pull Models
 
-See `src/main/java/com/example/finqa/loader/FinQAEntry.java` for the exact schema.
-
-### 3. Install Ollama and pull the models
-
-Install [Ollama](https://ollama.com/download), then pull the chat model and the
-embedding model used by the RAG ingestion:
+Install [Ollama](https://ollama.com/download), then pull the chat and embedding
+models:
 
 ```bash
 ollama pull qwen2.5:7b
 ollama pull nomic-embed-text
 ```
 
-Ollama listens on `http://localhost:11434` by default. The application is
-configured to auto-pull missing models at startup
-(`spring.ai.ollama.init.pull-model-strategy=when_missing`), so this step is
-optional — but pre-pulling avoids a slow first startup.
+Ollama listens on `http://localhost:11434` by default. The app can auto-pull
+missing models on startup, but pre-pulling avoids a slow first run.
 
-### 4. Run the server
+### 3. Decide Whether To Load FinQA
+
+The synthetic filing dataset is already checked in at:
+
+```text
+data/synthetic-filings/filings.json
+```
+
+It is loaded into Chroma by default and powers the agent workflow demo.
+
+The full FinQA dataset is optional. To enable FinQA RAG retrieval, download the
+FinQA train split and place it at:
+
+```text
+data/finqa/train.json
+```
+
+The FinQA file should be a JSON array of records with `pre_text`, `post_text`,
+`table`, `qa`, and `id`. See
+`src/main/java/com/example/finqa/loader/FinQAEntry.java` for the exact schema.
+If the file is missing, FinQA ingestion is skipped and the synthetic workflow
+still runs.
+
+### 4. Run The Spring Boot Server
 
 ```bash
 mvn spring-boot:run
 ```
 
-On startup the `FinQADatasetLoader` will:
-1. Read `data/finqa/train.json`
-2. Build one `Document` per record (pre-text + table + post-text)
-3. Embed each document locally with `nomic-embed-text` via Ollama
-4. Add it to the `finqa` Chroma collection
+The server starts on:
+
+```text
+http://localhost:8080
+```
+
+On startup the app will:
+
+1. Connect to Chroma at `http://localhost:8000`.
+2. Use Ollama embeddings from `http://localhost:11434`.
+3. Index checked-in synthetic filings into the `finqa` Chroma collection.
+4. Index `data/finqa/train.json` too, when the optional FinQA file exists.
+5. Expose the UI, REST endpoints, GraphQL endpoint, MCP endpoint, and Actuator metrics.
+
+### 5. Open The UI
+
+```text
+http://localhost:8080/
+```
+
+Use the same prompt box for calculations, research memos, and the synthetic
+multi-turn workflow:
+
+```text
+Analyze Acme Cloud Systems profitability from 2021 to 2023.
+Compare that with Google.
+Which company improved operating margin the most?
+```
+
+Useful local URLs:
+
+| Surface | URL |
+|---------|-----|
+| UI | `http://localhost:8080/` |
+| REST unified assistant chat | `POST http://localhost:8080/api/assistant/chat` |
+| REST agent chat | `POST http://localhost:8080/api/agent/chat` |
+| GraphQL | `http://localhost:8080/graphql` |
+| GraphiQL | `http://localhost:8080/graphiql` |
+| MCP Streamable HTTP | `http://localhost:8080/mcp` |
+| Health | `http://localhost:8080/actuator/health` |
+
+### Run Without Ingestion
+
+For a faster startup that skips vector ingestion:
+
+```bash
+mvn spring-boot:run -Dspring-boot.run.arguments="--synthetic-filings.ingest.enabled=false --finqa.ingest.enabled=false"
+```
+
+The deterministic math endpoints and unified prompt UI still work. The agent
+workflow can still use repository-backed synthetic filing retrieval when the
+vector store is unavailable or empty.
 
 ---
 
@@ -169,6 +514,11 @@ npx @modelcontextprotocol/inspector http://localhost:8080/mcp
 
 You should see these tools registered:
 - `retrieve-finqa-context`
+- `retrieve-synthetic-filing-context`
+- `extract-financial-values`
+- `get-market-quote`
+- `search-company-symbols`
+- `get-financial-statements`
 - `calculate-operating-margin`
 - `calculate-debt-to-equity`
 - `calculate-current-ratio`
@@ -178,6 +528,44 @@ You should see these tools registered:
 - `calculate-eps`
 - `calculate-pe-ratio`
 - `calculate-ebitda-margin`
+
+---
+
+## External Market Data
+
+The MCP server includes `get-market-quote`, a Spring AI MCP tool that retrieves
+the latest available quote for a ticker symbol from an external market data
+provider.
+
+Example MCP tool input:
+
+```json
+{
+  "symbol": "AAPL"
+}
+```
+
+Example response shape:
+
+```json
+{
+  "symbol": "AAPL",
+  "price": 231.59,
+  "currency": "USD",
+  "source": "Yahoo Finance",
+  "asOf": "2026-08-28T22:00:09",
+  "freshness": "latest available; may be delayed",
+  "status": "ok",
+  "message": "Quote retrieved from Yahoo Finance chart endpoint."
+}
+```
+
+The default implementation uses Yahoo Finance's no-key chart endpoint. This is
+useful for demos and external-source integration, but it should be treated as
+latest-available or delayed market data. For production-grade real-time quotes,
+replace the `MarketDataProvider` implementation with a licensed provider such
+as Polygon, IEX Cloud, Alpha Vantage, Financial Modeling Prep, or a brokerage
+API and keep the same `get-market-quote` tool contract.
 
 ---
 
@@ -233,15 +621,22 @@ curl http://localhost:8080/actuator/health
 curl http://localhost:8080/actuator/metrics/mcp.tool.calls
 curl http://localhost:8080/actuator/metrics/mcp.tool.duration
 
+# Market quote tool count by tool tag
+curl "http://localhost:8080/actuator/metrics/mcp.tool.calls?tag=tool:get-market-quote"
+
 # FinQA ingestion counter (populated after dataset load)
 curl http://localhost:8080/actuator/metrics/finqa.ingested.documents
+
+# Synthetic filing ingestion counter
+curl http://localhost:8080/actuator/metrics/synthetic.filings.ingested.documents
 ```
 
 ---
 
 ## Docker
 
-Build and run the entire stack (app + Chroma) with one command:
+The default `docker compose` file runs the app container plus Chroma. It expects
+Ollama to be running on the host machine.
 
 ```bash
 # Build the JAR first
@@ -251,8 +646,30 @@ mvn clean package -DskipTests
 docker compose up -d
 ```
 
-The app container connects to Chroma internally and to Ollama on your host
-machine (`host.docker.internal:11434`).
+Container URLs:
+
+| Service | URL |
+|---------|-----|
+| App | `http://localhost:8080` |
+| Chroma | `http://localhost:8000` |
+| Ollama from app container | `http://host.docker.internal:11434` |
+
+The compose file sets `FINQA_INGEST=false` for faster container startup because
+the full FinQA dataset is optional and can be large. Synthetic filing ingestion
+remains enabled unless you add `SYNTHETIC_FILINGS_INGEST=false` to the app
+service environment.
+
+To tail logs:
+
+```bash
+docker compose logs -f app
+```
+
+To stop the stack:
+
+```bash
+docker compose down
+```
 
 ---
 
@@ -269,6 +686,27 @@ This is what a typical MCP-driven client conversation looks like:
 7. **LLM** reports: "The operating margin is approximately 27.07%."
 
 Step 6 is the Program-of-Thought guarantee: the LLM never does the arithmetic.
+
+## Research Copilot Workflow
+
+The first agentic workflow is documented in
+`docs/research-copilot-workflow.md`. It supports profitability trend analysis
+with operating margin, EBITDA margin, return on equity, EPS, and percentage
+change. The implementation keeps the first slice deterministic:
+
+1. Classify the prompt as profitability trend analysis.
+2. Select the supported profitability metric.
+3. Extract periods and numeric inputs from the prompt.
+4. Call deterministic Java math tools.
+5. Build an analyst-style memo.
+6. Run an evaluator pass for tool traces, evidence, and caveats.
+
+This provides the agentic workflow shape while keeping calculations auditable.
+Future slices can swap prompt evidence for FinQA retrieval, SEC filings, or
+external financial data providers without changing the response contract.
+
+The planned real-company fundamentals expansion is broken down in
+`docs/real-company-fundamentals-stories.md`.
 
 ---
 
@@ -290,6 +728,17 @@ All configuration lives in `src/main/resources/application.yml`. Key properties:
 | `finqa.ingest.enabled`           | `true`                                   | Toggle ingestion on startup             |
 | `finqa.ingest.batch-size`        | `200`                                    | Docs per Chroma add() call               |
 | `finqa.ingest.max-records`       | `-1` (all)                               | Truncate to N records (helpful for dev)  |
+| `synthetic-filings.ingest.enabled` | `true`                                 | Toggle synthetic filing Chroma ingestion |
+| `synthetic-filings.ingest.batch-size` | `100`                              | Synthetic docs per Chroma add() call     |
+| `market-data.yahoo.base-url`     | `https://query1.finance.yahoo.com`      | External quote provider base URL         |
+| `fundamentals.provider`          | `fmp`                                    | Real fundamentals provider selector      |
+| `fundamentals.fmp.base-url`      | `https://financialmodelingprep.com/stable` | FMP REST API base URL                 |
+| `fundamentals.fmp.api-key`       | `${FMP_API_KEY:}`                         | FMP key; blank keeps provider disabled   |
+| `fundamentals.timeout-ms`        | `5000`                                   | Fundamentals provider timeout            |
+| `fundamentals.aliases.apple`     | `AAPL`                                   | Deterministic name-to-symbol alias       |
+| `fundamentals.aliases.google`    | `GOOG`                                   | Deterministic name-to-symbol alias       |
+| `fundamentals.aliases.microsoft` | `MSFT`                                   | Deterministic name-to-symbol alias       |
+| `fundamentals.aliases.samsung`   | `005930.KS`                              | Deterministic name-to-symbol alias       |
 
 ---
 
@@ -332,9 +781,11 @@ To use a hosted model provider instead:
 | Task                     | Command                              |
 |--------------------------|--------------------------------------|
 | Run the server           | `mvn spring-boot:run`                |
+| Run without ingestion    | `mvn spring-boot:run -Dspring-boot.run.arguments="--synthetic-filings.ingest.enabled=false --finqa.ingest.enabled=false"` |
 | Run tests                | `mvn test`                           |
 | Package the jar          | `mvn clean package`                  |
-| Start Chroma             | `docker compose up -d`               |
+| Start Chroma only        | `docker compose up -d chroma`        |
+| Start app + Chroma       | `docker compose up -d`               |
 | Stop Chroma              | `docker compose down`                |
 | Wipe Chroma data         | `docker compose down -v`             |
 | Pull Ollama chat model   | `ollama pull qwen2.5:7b`             |
