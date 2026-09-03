@@ -24,6 +24,11 @@ public class CompanySymbolResolver {
             "alphabet inc", "GOOG",
             "samsung", "005930.KS",
             "samsung electronics", "005930.KS");
+    private static final Map<String, String> UNSUPPORTED_PRIVATE_COMPANIES = Map.of(
+            "openai", "OpenAI is not publicly traded, so no supported public fundamentals symbol is available.",
+            "openai inc", "OpenAI is not publicly traded, so no supported public fundamentals symbol is available.",
+            "openai incorporated", "OpenAI is not publicly traded, so no supported public fundamentals symbol is available.",
+            "open ai", "OpenAI is not publicly traded, so no supported public fundamentals symbol is available.");
 
     private final Map<String, String> aliases;
     private final FinancialStatementProvider provider;
@@ -53,6 +58,11 @@ public class CompanySymbolResolver {
         if (alias != null) {
             return new CompanySymbolMatch(candidate, alias, null, "manual", "resolved",
                     0.99, "Resolved from configured fundamentals alias.");
+        }
+
+        String unsupportedReason = UNSUPPORTED_PRIVATE_COMPANIES.get(normalize(candidate));
+        if (unsupportedReason != null) {
+            return unresolved(candidate, unsupportedReason);
         }
 
         List<CompanySymbolMatch> providerMatches = provider.searchSymbols(candidate).stream()

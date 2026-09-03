@@ -7,7 +7,19 @@ A **Program-of-Thought** (PoT) financial reasoning orchestrator exposed as an
 2. **Number extraction** — the LLM reads the retrieved filing text and pulls out the numbers.
 3. **Deterministic math** — plain Java methods do the arithmetic so the LLM never hallucinates arithmetic.
 
-Built with **Spring Boot 4.0 + Spring AI 2.0.0 + Chroma + Ollama + MCP WebMVC**. Runs fully local — no API key required.
+Built with **Spring Boot 4.0 + Spring AI 2.0.0 + Chroma + Ollama + MCP WebMVC**. Runs fully local by default, with an optional Wafer Pass hosted-inference profile.
+
+## Current scope and safety boundary
+
+This is an MVP for local development and controlled demonstrations, not a
+multi-tenant production service. It has no application authentication,
+authorization, rate limiting, or managed durable session store. Put it behind
+an authenticated gateway before exposing it outside a trusted network.
+
+The default Actuator exposure is limited to `health` and `info`, and health
+details are hidden. Operators can explicitly expose additional endpoints with
+the `MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE` and
+`MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS` environment variables.
 
 ---
 
@@ -20,7 +32,8 @@ agentic workflow:
 |-------------------|------------------|---------|
 | MCP annotations | `@McpTool` / `@McpToolParam` on tool classes | Expose financial retrieval, market data, and math tools to MCP clients |
 | Chroma `VectorStore` | FinQA and synthetic filing loaders/retrievers | Store and retrieve financial context with metadata filters |
-| Ollama model starter | `spring-ai-starter-model-ollama` | Local chat and embedding model integration |
+| Ollama model starter | `spring-ai-starter-model-ollama` | Local chat plus embedding model integration |
+| OpenAI model starter | `spring-ai-starter-model-openai` | OpenAI-compatible hosted chat providers, including Wafer Pass |
 | Spring AI `Document` | FinQA and synthetic filing ingestion | Normalize filing text and citation metadata for vector search |
 | Spring AI `ChatMemory` | Agent session message memory | Store user/assistant conversation turns by `sessionId` |
 
@@ -42,10 +55,11 @@ http://localhost:8080/
 The page provides one non-technical prompt box. The browser calls a unified
 assistant endpoint that routes each request to the right workflow:
 
-- simple metric prompts go to deterministic calculation
+- simple metric prompts use LLM interpretation, then deterministic calculation
 - prompt-supplied profitability trends go to the research memo workflow
 - supported synthetic company prompts and follow-ups go to the multi-turn agent
-- configured real-company fundamentals prompts go to the same agent workflow
+- configured real-company fundamentals and valuation prompts go to the same
+  capability-based agent workflow
 
 Example calculation prompt:
 
@@ -67,54 +81,53 @@ Content-Type: application/json
 
 The response includes a `workflow` discriminator (`calculation`, `research`, or
 `agent`), a top-level answer/status, and the structured workflow-specific
-payload. Existing direct endpoints remain available for API clients.
+payload. This is the only user-facing chat endpoint.
 
-Direct calculation endpoint:
-
-```http
-POST /api/chat
-Content-Type: application/json
-
-{
-  "prompt": "Calculate current ratio with current assets 300 and current liabilities 150"
-}
-```
-
-Direct research endpoint:
+Prompt-supplied research uses the same endpoint:
 
 ```http
-POST /api/research
-Content-Type: application/json
-
-{
-  "prompt": "Analyze profitability from 2018 to 2020 using operating margin with operating income 80 and net sales 400 in 2018, and operating income 120 and net sales 500 in 2020."
-}
-```
-
-The research response includes an analyst memo, metric table, prompt evidence,
-deterministic calculation trace, evaluator status, caveats, and next actions.
-
-Direct agent endpoint:
-
-```http
-POST /api/agent/chat
+POST /api/assistant/chat
 Content-Type: application/json
 
 {
   "sessionId": "demo-001",
-  "message": "Analyze Acme Cloud Systems profitability from 2021 to 2023."
+  "prompt": "Analyze profitability from 2018 to 2020 using operating margin with operating income 80 and net sales 400 in 2018, and operating income 120 and net sales 500 in 2020."
+}
+```
+
+Agent analysis also uses the same endpoint:
+
+```http
+POST /api/assistant/chat
+Content-Type: application/json
+
+{
+  "sessionId": "demo-001",
+  "prompt": "Analyze Acme Cloud Systems profitability from 2021 to 2023."
 }
 ```
 
 Follow-up requests reuse the same persisted session id:
 
 ```http
-POST /api/agent/chat
+POST /api/assistant/chat
 Content-Type: application/json
 
 {
   "sessionId": "demo-001",
-  "message": "Compare that with BetaRetail Holdings."
+  "prompt": "Compare that with BetaRetail Holdings."
+}
+```
+
+The same session can carry company context into a valuation workflow:
+
+```http
+POST /api/assistant/chat
+Content-Type: application/json
+
+{
+  "sessionId": "demo-001",
+  "prompt": "Compare P/E ratio."
 }
 ```
 
@@ -174,130 +187,34 @@ Supported prompt calculations:
 
 ---
 
-## GraphQL API
+## Supported Actions
 
-GraphQL is available at:
+The application intentionally exposes a small action set through the browser UI,
+the single assistant chat endpoint, and MCP tools:
 
-```text
-http://localhost:8080/graphql
-```
+- Calculate supported financial ratios from prompt-supplied numbers.
+- Generate profitability research memos when the prompt includes the needed
+  period values.
+- Run multi-turn synthetic-company profitability analysis over checked-in
+  filings.
+- Run configured real-company profitability analysis from annual fundamentals
+  when `FMP_API_KEY` is available.
+- Run configured real-company valuation comparison for P/E ratio by combining
+  latest market quote data with EPS from annual fundamentals.
+- Retrieve normalized annual income statement rows through the fundamentals
+  REST endpoint or MCP tool.
+- Retrieve latest available market quote data through the MCP market data tool.
 
-GraphiQL is enabled for local exploration at:
-
-```text
-http://localhost:8080/graphiql
-```
-
-Example query:
-
-```graphql
-query {
-  analyzePrompt(prompt: "Calculate operating margin with operating income 25 and net sales 100") {
-    status
-    metric
-    tool
-    result
-    answer
-    extractedNumbers {
-      key
-      value
-    }
-    missingInputs
-  }
-}
-```
-
-Research workflow query:
-
-```graphql
-query {
-  researchCopilot(prompt: "Analyze profitability from 2018 to 2020 using operating margin with operating income 80 and net sales 400 in 2018, and operating income 120 and net sales 500 in 2020.") {
-    status
-    intent
-    memo
-    metrics {
-      metric
-      period
-      result
-      tool
-    }
-    evaluation {
-      status
-      checksPassed
-      warnings
-    }
-  }
-}
-```
-
-GraphQL uses the same prompt analysis service as the REST chat endpoint and UI.
-The research query uses the Research Copilot workflow service.
-
-Agent workflow query:
-
-```graphql
-query {
-  agentChat(
-    sessionId: "graphql-demo"
-    message: "Analyze Acme Cloud Systems profitability from 2021 to 2023."
-  ) {
-    status
-    answer
-    intent
-    plan {
-      id
-      type
-      status
-    }
-    evidence {
-      docId
-      ticker
-      fiscalYear
-    }
-    metrics {
-      company
-      ticker
-      metric
-      period
-      result
-      tool
-    }
-    toolCalls {
-      tool
-      status
-    }
-    evaluation {
-      status
-      warnings
-    }
-  }
-}
-```
-
-Real fundamentals query:
-
-```graphql
-query {
-  financialStatements(symbol: "AAPL", company: "Apple Inc.", startYear: 2021, endYear: 2023) {
-    provider
-    status
-    rows {
-      fiscalYear
-      revenue
-      operatingIncome
-      reportedCurrency
-      sourceLabel
-    }
-  }
-}
-```
+Unsupported prompts should return a clear `unsupported`, `needs_input`, or
+`needs_configuration` status instead of expanding into open-ended assistant
+behavior.
 
 ---
 
 ## Architecture
 
 See `docs/architecture.md` for the full application architecture, including
-REST, GraphQL, MCP, RAG, and Research Copilot data flows.
+REST, MCP, RAG, and Research Copilot data flows.
 
 ```
 LLM Client (Claude / GPT / Cursor / any MCP client)
@@ -317,7 +234,7 @@ LLM Client (Claude / GPT / Cursor / any MCP client)
 │  @McpTool  calculate-eps                          │
 │  @McpTool  calculate-pe-ratio                     │
 │  @McpTool  calculate-ebitda-margin                │
-│  /api/research ─────► Research Copilot workflow   │
+│  /api/assistant/chat ─► Unified assistant workflow │
 │  /api/analyze/*  ───────► Demo REST endpoints     │
 │  /actuator/metrics ─────► Micrometer observability│
 └────────────────────────────────────────────────────┘
@@ -354,7 +271,8 @@ flowchart TD
 In this project, RAG is implemented as the retrieval layer: FinQA documents are
 embedded and stored in Chroma, then retrieved through the `retrieve-finqa-context`
 MCP tool. The external LLM/MCP client performs orchestration and explanation,
-while Java tools perform the financial math deterministically.
+while the LLM interprets calculation prompts and Java tools perform the
+financial math deterministically.
 
 ---
 
@@ -460,7 +378,7 @@ On startup the app will:
 2. Use Ollama embeddings from `http://localhost:11434`.
 3. Index checked-in synthetic filings into the `finqa` Chroma collection.
 4. Index `data/finqa/train.json` too, when the optional FinQA file exists.
-5. Expose the UI, REST endpoints, GraphQL endpoint, MCP endpoint, and Actuator metrics.
+5. Expose the UI, REST endpoints, MCP endpoint, and Actuator metrics.
 
 ### 5. Open The UI
 
@@ -483,9 +401,7 @@ Useful local URLs:
 |---------|-----|
 | UI | `http://localhost:8080/` |
 | REST unified assistant chat | `POST http://localhost:8080/api/assistant/chat` |
-| REST agent chat | `POST http://localhost:8080/api/agent/chat` |
-| GraphQL | `http://localhost:8080/graphql` |
-| GraphiQL | `http://localhost:8080/graphiql` |
+| REST fundamentals lookup | `GET http://localhost:8080/api/fundamentals/statements` |
 | MCP Streamable HTTP | `http://localhost:8080/mcp` |
 | Health | `http://localhost:8080/actuator/health` |
 
@@ -500,34 +416,6 @@ mvn spring-boot:run -Dspring-boot.run.arguments="--synthetic-filings.ingest.enab
 The deterministic math endpoints and unified prompt UI still work. The agent
 workflow can still use repository-backed synthetic filing retrieval when the
 vector store is unavailable or empty.
-
----
-
-## Testing with MCP Inspector
-
-Once the server is up on port 8080, point the MCP Inspector at the Streamable
-HTTP endpoint:
-
-```bash
-npx @modelcontextprotocol/inspector http://localhost:8080/mcp
-```
-
-You should see these tools registered:
-- `retrieve-finqa-context`
-- `retrieve-synthetic-filing-context`
-- `extract-financial-values`
-- `get-market-quote`
-- `search-company-symbols`
-- `get-financial-statements`
-- `calculate-operating-margin`
-- `calculate-debt-to-equity`
-- `calculate-current-ratio`
-- `calculate-quick-ratio`
-- `calculate-roe`
-- `calculate-percentage-change`
-- `calculate-eps`
-- `calculate-pe-ratio`
-- `calculate-ebitda-margin`
 
 ---
 
@@ -569,7 +457,6 @@ API and keep the same `get-market-quote` tool contract.
 
 ---
 
-## Demo REST Endpoints
 
 For quick testing without an MCP client, the app exposes demo endpoints that
 invoke the same deterministic math tools directly:
@@ -587,49 +474,11 @@ curl "http://localhost:8080/api/analyze/quick-ratio?currentAssets=300&inventory=
 # Current ratio
 curl "http://localhost:8080/api/analyze/current-ratio?currentAssets=300&currentLiabilities=150"
 
-# Return on equity
-curl "http://localhost:8080/api/analyze/roe?netIncome=50&shareholderEquity=200"
-
-# Percentage change
-curl "http://localhost:8080/api/analyze/percentage-change?oldValue=100&newValue=125"
-
-# Earnings per share
-curl "http://localhost:8080/api/analyze/eps?netIncome=1000000&weightedAverageShares=100000"
-
-# P/E ratio
-curl "http://localhost:8080/api/analyze/pe-ratio?marketPricePerShare=150&earningsPerShare=5"
-
-# EBITDA margin
-curl "http://localhost:8080/api/analyze/ebitda-margin?ebitda=50000&netSales=200000"
 ```
 
 Each returns a JSON trace showing the extracted numbers, the tool called, the
 raw result, and a human-readable answer — demonstrating the full
 Program-of-Thought flow.
-
----
-
-## Observability
-
-Micrometer metrics are exposed via Spring Boot Actuator:
-
-```bash
-# Health check
-curl http://localhost:8080/actuator/health
-
-# Custom MCP tool metrics
-curl http://localhost:8080/actuator/metrics/mcp.tool.calls
-curl http://localhost:8080/actuator/metrics/mcp.tool.duration
-
-# Market quote tool count by tool tag
-curl "http://localhost:8080/actuator/metrics/mcp.tool.calls?tag=tool:get-market-quote"
-
-# FinQA ingestion counter (populated after dataset load)
-curl http://localhost:8080/actuator/metrics/finqa.ingested.documents
-
-# Synthetic filing ingestion counter
-curl http://localhost:8080/actuator/metrics/synthetic.filings.ingested.documents
-```
 
 ---
 
@@ -687,110 +536,115 @@ This is what a typical MCP-driven client conversation looks like:
 
 Step 6 is the Program-of-Thought guarantee: the LLM never does the arithmetic.
 
-## Research Copilot Workflow
+## Agent Workflows
 
-The first agentic workflow is documented in
-`docs/research-copilot-workflow.md`. It supports profitability trend analysis
-with operating margin, EBITDA margin, return on equity, EPS, and percentage
-change. The implementation keeps the first slice deterministic:
+The direct research workflow is documented in
+`docs/research-copilot-workflow.md`. The multi-turn agent uses a capability
+registry and an LLM-backed planner:
 
-1. Classify the prompt as profitability trend analysis.
-2. Select the supported profitability metric.
-3. Extract periods and numeric inputs from the prompt.
-4. Call deterministic Java math tools.
-5. Build an analyst-style memo.
-6. Run an evaluator pass for tool traces, evidence, and caveats.
+1. The LLM planner reads the prompt plus session context and returns structured
+   JSON: workflow, companies, years, metric, comparison flag, and whether prior
+   companies should be reused.
+2. Java validates the plan against `AgentCapabilityRegistry`.
+3. Java resolves companies and executes only approved tools.
+4. Financial formulas run through deterministic `FinancialMathTools`.
+5. The evaluator checks evidence, extracted values, tool traces, and warnings.
 
-This provides the agentic workflow shape while keeping calculations auditable.
-Future slices can swap prompt evidence for FinQA retrieval, SEC filings, or
-external financial data providers without changing the response contract.
+Current agent capabilities:
 
-The planned real-company fundamentals expansion is broken down in
-`docs/real-company-fundamentals-stories.md`.
+| Workflow | Metric | Data/tools |
+|----------|--------|------------|
+| `profitability_trend_analysis` | `operating_margin` | annual fundamentals or synthetic filings, operating income, revenue/net sales, percentage change |
+| `valuation_comparison` | `pe_ratio` | latest market quote plus EPS from annual fundamentals |
 
----
-
-## Configuration
-
-All configuration lives in `src/main/resources/application.yml`. Key properties:
-
-| Property                         | Default                                  | Description                              |
-|----------------------------------|------------------------------------------|------------------------------------------|
-| `spring.ai.mcp.server.protocol`  | `STREAMABLE`                              | MCP transport protocol                   |
-| `spring.ai.mcp.server.name`      | `quant-rag-mcp`                          | MCP server identifier                    |
-| `spring.ai.ollama.base-url`      | `${OLLAMA_URL}` (`http://localhost:11434`) | Ollama server URL                       |
-| `spring.ai.ollama.chat.options.model`     | `${OLLAMA_CHAT_MODEL}` (`qwen2.5:7b`) | Chat model for tool orchestration |
-| `spring.ai.ollama.embedding.options.model` | `${OLLAMA_EMBED_MODEL}` (`nomic-embed-text`) | Embedding model for RAG ingestion |
-| `spring.ai.ollama.init.pull-model-strategy` | `when_missing`                  | Auto-pull missing models on startup     |
-| `spring.ai.vectorstore.chroma.collection-name` | `finqa`             | Chroma collection name                   |
-| `spring.ai.vectorstore.chroma.initialize-schema` | `true`              | Auto-create the collection on startup    |
-| `finqa.dataset.path`             | `${user.dir}/data/finqa/train.json`       | Path to FinQA train.json                 |
-| `finqa.ingest.enabled`           | `true`                                   | Toggle ingestion on startup             |
-| `finqa.ingest.batch-size`        | `200`                                    | Docs per Chroma add() call               |
-| `finqa.ingest.max-records`       | `-1` (all)                               | Truncate to N records (helpful for dev)  |
-| `synthetic-filings.ingest.enabled` | `true`                                 | Toggle synthetic filing Chroma ingestion |
-| `synthetic-filings.ingest.batch-size` | `100`                              | Synthetic docs per Chroma add() call     |
-| `market-data.yahoo.base-url`     | `https://query1.finance.yahoo.com`      | External quote provider base URL         |
-| `fundamentals.provider`          | `fmp`                                    | Real fundamentals provider selector      |
-| `fundamentals.fmp.base-url`      | `https://financialmodelingprep.com/stable` | FMP REST API base URL                 |
-| `fundamentals.fmp.api-key`       | `${FMP_API_KEY:}`                         | FMP key; blank keeps provider disabled   |
-| `fundamentals.timeout-ms`        | `5000`                                   | Fundamentals provider timeout            |
-| `fundamentals.aliases.apple`     | `AAPL`                                   | Deterministic name-to-symbol alias       |
-| `fundamentals.aliases.google`    | `GOOG`                                   | Deterministic name-to-symbol alias       |
-| `fundamentals.aliases.microsoft` | `MSFT`                                   | Deterministic name-to-symbol alias       |
-| `fundamentals.aliases.samsung`   | `005930.KS`                              | Deterministic name-to-symbol alias       |
 
 ---
 
-## Using OpenAI Instead of Ollama
+## Using Wafer Pass Hosted Inference
 
-To use a hosted model provider instead:
+The default profile uses Ollama for both chat and embeddings. The `prod`
+profile switches only chat inference to Wafer Pass through Spring AI's
+OpenAI-compatible client. Embeddings stay on Ollama so existing Chroma vectors
+remain compatible with local ingestion.
 
-1. Swap the dependency in `pom.xml`:
-   ```xml
-   <!-- Remove -->
-   <dependency>
-       <groupId>org.springframework.ai</groupId>
-       <artifactId>spring-ai-starter-model-ollama</artifactId>
-   </dependency>
-   <!-- Add -->
-   <dependency>
-       <groupId>org.springframework.ai</groupId>
-       <artifactId>spring-ai-starter-model-openai</artifactId>
-   </dependency>
-   ```
-2. Update `application.yml`:
-   ```yaml
-   spring:
-     ai:
-       openai:
-         api-key: ${OPENAI_API_KEY}
-         chat:
-           options:
-             model: gpt-4o-mini
-         embedding:
-           options:
-             model: text-embedding-3-small
-   ```
-3. Set the key: `export OPENAI_API_KEY=sk-...`
+```bash
+SPRING_PROFILES_ACTIVE=prod
+WAFER_API_KEY=...
+WAFER_CHAT_MODEL=...
+WAFER_BASE_URL=https://pass.wafer.ai/v1
+OLLAMA_URL=http://localhost:11434
+OLLAMA_EMBED_MODEL=nomic-embed-text
+```
 
----
+On Windows PowerShell:
 
-## Useful Commands
+```powershell
+$env:SPRING_PROFILES_ACTIVE = "prod"
+$env:WAFER_API_KEY = "..."
+$env:WAFER_CHAT_MODEL = "..."
+$env:WAFER_BASE_URL = "https://pass.wafer.ai/v1"
+$env:OLLAMA_URL = "http://localhost:11434"
+$env:OLLAMA_EMBED_MODEL = "nomic-embed-text"
+mvn spring-boot:run
+```
 
-| Task                     | Command                              |
-|--------------------------|--------------------------------------|
-| Run the server           | `mvn spring-boot:run`                |
-| Run without ingestion    | `mvn spring-boot:run -Dspring-boot.run.arguments="--synthetic-filings.ingest.enabled=false --finqa.ingest.enabled=false"` |
-| Run tests                | `mvn test`                           |
-| Package the jar          | `mvn clean package`                  |
-| Start Chroma only        | `docker compose up -d chroma`        |
-| Start app + Chroma       | `docker compose up -d`               |
-| Stop Chroma              | `docker compose down`                |
-| Wipe Chroma data         | `docker compose down -v`             |
-| Pull Ollama chat model   | `ollama pull qwen2.5:7b`             |
-| Pull Ollama embed model  | `ollama pull nomic-embed-text`       |
-| Launch MCP Inspector     | `npx @modelcontextprotocol/inspector http://localhost:8080/mcp` |
+For deployed JARs:
+
+```bash
+java -jar target/quant-rag-mcp-0.0.1-SNAPSHOT.jar
+```
+
+This deployment profile still needs Chroma running and reachable through `CHROMA_HOST` /
+`CHROMA_PORT`. It also needs Ollama reachable for embeddings unless the Chroma
+collection has already been built and no endpoint triggers new embedding calls.
+
+### Test Wafer Pass Locally
+
+Use the `wafer` profile when you want local Chroma and local Ollama embeddings,
+but Wafer Pass for chat inference:
+
+```bash
+docker compose up -d chroma
+ollama pull nomic-embed-text
+
+SPRING_PROFILES_ACTIVE=wafer
+WAFER_API_KEY=...
+WAFER_CHAT_MODEL=...
+WAFER_BASE_URL=https://pass.wafer.ai/v1
+OLLAMA_URL=http://localhost:11434
+mvn spring-boot:run
+```
+
+On Windows PowerShell:
+
+```powershell
+docker compose up -d chroma
+ollama pull nomic-embed-text
+
+$env:SPRING_PROFILES_ACTIVE = "wafer"
+$env:WAFER_API_KEY = "..."
+$env:WAFER_CHAT_MODEL = "..."
+$env:WAFER_BASE_URL = "https://pass.wafer.ai/v1"
+$env:OLLAMA_URL = "http://localhost:11434"
+mvn spring-boot:run
+```
+
+You can also pass the profile directly to Maven. Keep
+`-Dspring-boot.run.profiles=wafer` outside `spring-boot.run.arguments`:
+
+```powershell
+mvn spring-boot:run `
+  "-Dspring-boot.run.profiles=wafer" `
+  "-Dspring-boot.run.arguments=--synthetic-filings.ingest.enabled=true --finqa.ingest.enabled=false"
+```
+
+Then test the Wafer-backed LLM routing through the unified assistant endpoint:
+
+```bash
+curl -X POST http://localhost:8080/api/assistant/chat \
+  -H "Content-Type: application/json" \
+  -d '{"sessionId":"wafer-local-test","prompt":"Calculate current ratio with current assets 300 and current liabilities 150"}'
+```
 
 ---
 

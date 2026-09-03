@@ -13,7 +13,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.boot.ApplicationRunner;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
@@ -32,9 +32,8 @@ public class SyntheticFilingVectorStoreLoader {
     private static final Logger log = LoggerFactory.getLogger(SyntheticFilingVectorStoreLoader.class);
 
     @Bean
-    @ConditionalOnBean(VectorStore.class)
     ApplicationRunner syntheticFilingIngestor(
-            VectorStore vectorStore,
+            ObjectProvider<VectorStore> vectorStoreProvider,
             SyntheticFilingRepository repository,
             Environment env,
             MeterRegistry meterRegistry) {
@@ -43,6 +42,12 @@ public class SyntheticFilingVectorStoreLoader {
             boolean enabled = env.getProperty("synthetic-filings.ingest.enabled", Boolean.class, true);
             if (!enabled) {
                 log.info("Synthetic filing ingestion disabled (synthetic-filings.ingest.enabled=false) - skipping.");
+                return;
+            }
+
+            VectorStore vectorStore = vectorStoreProvider.getIfAvailable();
+            if (vectorStore == null) {
+                log.info("Synthetic filing ingestion skipped because no VectorStore is configured.");
                 return;
             }
 
@@ -65,6 +70,14 @@ public class SyntheticFilingVectorStoreLoader {
             log.info("Synthetic filing ingestion complete. {} documents added to vector store.", documentCount);
             meterRegistry.counter("synthetic.filings.ingested.documents").increment(documentCount);
         };
+    }
+
+    ApplicationRunner syntheticFilingIngestor(
+            VectorStore vectorStore,
+            SyntheticFilingRepository repository,
+            Environment env,
+            MeterRegistry meterRegistry) {
+        return syntheticFilingIngestor(fixedVectorStoreProvider(vectorStore), repository, env, meterRegistry);
     }
 
     static List<Document> toDocuments(List<SyntheticFiling> filings) {
@@ -95,5 +108,29 @@ public class SyntheticFilingVectorStoreLoader {
             batches.add(documents.subList(i, Math.min(i + safeBatchSize, documents.size())));
         }
         return batches;
+    }
+
+    private static ObjectProvider<VectorStore> fixedVectorStoreProvider(VectorStore vectorStore) {
+        return new ObjectProvider<>() {
+            @Override
+            public VectorStore getObject(Object... args) {
+                return vectorStore;
+            }
+
+            @Override
+            public VectorStore getIfAvailable() {
+                return vectorStore;
+            }
+
+            @Override
+            public VectorStore getIfUnique() {
+                return vectorStore;
+            }
+
+            @Override
+            public VectorStore getObject() {
+                return vectorStore;
+            }
+        };
     }
 }

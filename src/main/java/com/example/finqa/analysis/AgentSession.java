@@ -12,6 +12,7 @@ import java.util.Set;
 
 import com.example.finqa.synthetic.ExtractedFinancialValue;
 import com.example.finqa.synthetic.SyntheticFilingEvidence;
+import com.example.finqa.external.MarketQuote;
 
 public class AgentSession {
 
@@ -23,6 +24,7 @@ public class AgentSession {
     private final Map<String, SyntheticFilingEvidence> evidenceByDocId = new LinkedHashMap<>();
     private final Map<String, ExtractedFinancialValue> valuesByKey = new LinkedHashMap<>();
     private final Map<String, AgentMetricResult> metricsByKey = new LinkedHashMap<>();
+    private final Map<String, MarketQuote> quoteByTicker = new LinkedHashMap<>();
     private final List<AgentToolCall> toolCalls = new ArrayList<>();
     private final List<CalculationTrace> calculationTrace = new ArrayList<>();
     private String latestAnswer;
@@ -127,9 +129,15 @@ public class AgentSession {
 
     public void storeEvidence(List<SyntheticFilingEvidence> evidence) {
         for (SyntheticFilingEvidence item : evidence) {
-            evidenceByDocId.put(item.docId(), item);
-            knownTickers.add(item.ticker());
-            knownYears.add(item.fiscalYear());
+            if (item.docId() != null && !item.docId().isBlank()) {
+                evidenceByDocId.put(item.docId(), item);
+            }
+            if (item.ticker() != null && !item.ticker().isBlank()) {
+                knownTickers.add(item.ticker());
+            }
+            if (item.fiscalYear() != null) {
+                knownYears.add(item.fiscalYear());
+            }
         }
     }
 
@@ -225,6 +233,16 @@ public class AgentSession {
 
     public void addCalculationTrace(CalculationTrace trace) {
         calculationTrace.add(trace);
+    }
+
+    public void storeQuote(MarketQuote quote) {
+        if (quote != null && quote.symbol() != null && !quote.symbol().isBlank()) {
+            quoteByTicker.put(quote.symbol().toUpperCase(), quote);
+        }
+    }
+
+    public Optional<MarketQuote> quoteFor(String ticker) {
+        return Optional.ofNullable(quoteByTicker.get(ticker.toUpperCase()));
     }
 
     public List<CalculationTrace> calculationTrace() {

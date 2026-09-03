@@ -1,7 +1,8 @@
 package com.example.finqa.analysis;
 
+/** Internal adapter seam for optional LLM routing; deterministic routing remains the fallback. */
 @FunctionalInterface
-public interface AssistantIntentClassifier {
+interface AssistantIntentClassifier {
 
     AssistantRouteDecision classify(String prompt);
 }

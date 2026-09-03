@@ -1,5 +1,7 @@
 package com.example.finqa.analysis;
 
+import jakarta.validation.Valid;
+
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -16,7 +18,7 @@ public class AssistantChatController {
     }
 
     @PostMapping
-    public AssistantChatResponse chat(@RequestBody AssistantChatRequest request) {
+    public AssistantChatResponse chat(@Valid @RequestBody AssistantChatRequest request) {
         return routerService.chat(request.sessionId(), request.prompt());
     }
 }

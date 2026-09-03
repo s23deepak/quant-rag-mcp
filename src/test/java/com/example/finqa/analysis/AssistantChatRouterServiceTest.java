@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.Map;
 
 import com.example.finqa.external.CompanySymbolResolver;
+import com.example.finqa.external.MarketQuote;
 import com.example.finqa.synthetic.SyntheticFilingRepository;
 import com.example.finqa.synthetic.SyntheticFilingRetrievalTool;
 import com.example.finqa.synthetic.SyntheticFinancialValueExtractionTool;
@@ -11,6 +12,7 @@ import com.example.finqa.support.FixtureFinancialStatementProvider;
 import com.example.finqa.tools.CompanySymbolTool;
 import com.example.finqa.tools.FinancialStatementTool;
 import com.example.finqa.tools.FinancialMathTools;
+import com.example.finqa.tools.MarketDataTool;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
@@ -91,6 +93,22 @@ class AssistantChatRouterServiceTest {
     }
 
     @Test
+    void chat_correctsClassifierCalculationRouteForPromptSuppliedTrend() {
+        AssistantChatResponse response = newRouter(
+                new PlannerService(repository),
+                ignored -> new AssistantRouteDecision("calculation", "misclassified by test classifier"))
+                .chat("router-trend-guard-demo",
+                        "Analyze profitability from 2018 to 2020 using operating margin with operating income 80 " +
+                                "and net sales 400 in 2018, and operating income 120 and net sales 500 in 2020.");
+
+        assertThat(response.workflow()).isEqualTo("research");
+        assertThat(response.status()).isEqualTo("complete");
+        assertThat(response.routeReason()).contains("Corrected LLM route");
+        assertThat(response.research().metrics()).hasSize(3);
+        assertThat(response.analysis()).isNull();
+    }
+
+    @Test
     void chat_routesSyntheticCompanyPromptToAgentWorkflow() {
         AssistantChatResponse response = newRouter().chat(
                 "router-agent-demo",
@@ -160,6 +178,31 @@ class AssistantChatRouterServiceTest {
     }
 
     @Test
+    void chat_doesNotIncludeDateClauseInComparisonCompanyName() {
+        AssistantChatRouterService router = newRouterWithExternalFundamentals(prompt -> new AssistantRouteDecision(
+                "agent",
+                "follow-up company comparison over fiscal years",
+                java.util.List.of(
+                        new AssistantToolCallRequest("search-company-symbols", Map.of("query", "Apple")),
+                        new AssistantToolCallRequest("search-company-symbols", Map.of("query", "Microsoft")))));
+
+        AssistantChatResponse response = router.chat(
+                "router-compare-date-clause-demo",
+                "Compare Apple profitability with Microsoft from 2021 to 2023.");
+
+        assertThat(response.workflow()).isEqualTo("agent");
+        assertThat(response.status()).isEqualTo("complete");
+        assertThat(response.agent().plan())
+                .extracting(AgentPlanStep::id)
+                .contains("resolve-AAPL", "resolve-MSFT")
+                .doesNotContain("resolve-MICROSOFT FROM");
+        assertThat(response.agent().metrics())
+                .extracting(AgentMetricResult::ticker)
+                .contains("AAPL", "MSFT");
+        assertThat(response.answer()).doesNotContain("Microsoft from");
+    }
+
+    @Test
     void chat_reusesAmbiguousSymbolPromptContextWhenUserProvidesTicker() {
         FixtureFinancialStatementProvider provider = FixtureFinancialStatementProvider.nokiaWithAmbiguousNameSearch();
         CompanySymbolResolver resolver = new CompanySymbolResolver(Map.of(), provider);
@@ -189,6 +232,28 @@ class AssistantChatRouterServiceTest {
         assertThat(resolved.agent().metrics())
                 .extracting(AgentMetricResult::period)
                 .contains("2021", "2022", "2023", "2021 to 2023");
+    }
+
+    @Test
+    void chat_preservesProfitabilityIntentWhenFollowUpCompanyCannotBeResolved() {
+        AssistantChatRouterService router = newRouterWithExternalFundamentals(prompt -> {
+            String query = prompt.equalsIgnoreCase("Dell") ? "Dell" : "Apple";
+            return new AssistantRouteDecision(
+                    "agent",
+                    "ticker or named company request",
+                    java.util.List.of(new AssistantToolCallRequest(
+                            "search-company-symbols",
+                            Map.of("query", query))));
+        });
+
+        router.chat("router-unresolved-follow-up-demo", "Analyze Apple profitability from 2021 to 2023.");
+        AssistantChatResponse response = router.chat("router-unresolved-follow-up-demo", "Dell");
+
+        assertThat(response.workflow()).isEqualTo("agent");
+        assertThat(response.status()).isEqualTo("unsupported");
+        assertThat(response.agent().intent()).isEqualTo("profitability_trend_analysis");
+        assertThat(response.answer()).contains("Dell requires official-publication data");
+        assertThat(response.answer()).doesNotContain("This first agent slice supports profitability trend analysis only");
     }
 
     private AssistantChatRouterService newRouter() {
@@ -241,14 +306,33 @@ class AssistantChatRouterServiceTest {
                 new FinancialStatementTool(provider, meterRegistry),
                 new FinancialStatementEvidenceAdapter(),
                 mathTools,
+                new MarketDataTool(symbol -> new MarketQuote(
+                        symbol,
+                        "AAPL".equalsIgnoreCase(symbol) ? 231.59 : 513.53,
+                        "USD",
+                        "fixture-market-data",
+                        "2026-08-28T20:00:01Z",
+                        "fixture latest available",
+                        "ok",
+                        "Fixture quote."),
+                        meterRegistry),
+                companySymbolTool,
                 new AgentEvaluatorService(),
                 new AgentResponseComposer(repository));
         return new AssistantChatRouterService(
-                new PromptAnalysisService(mathTools),
+                new PromptAnalysisService(mathTools, this::interpretCalculation),
                 new ResearchCopilotService(mathTools),
                 orchestratorService,
                 repository,
                 intentClassifier,
                 companySymbolTool);
+    }
+
+    private CalculationPromptInterpretation interpretCalculation(String prompt) {
+        return new CalculationPromptInterpretation(
+                "current_ratio",
+                Map.of("currentAssets", 300.0, "currentLiabilities", 150.0),
+                "complete",
+                "test interpretation");
     }
 }

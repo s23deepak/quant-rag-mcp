@@ -21,7 +21,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.boot.ApplicationRunner;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
@@ -45,13 +45,18 @@ public class FinQADatasetLoader {
     private static final Logger log = LoggerFactory.getLogger(FinQADatasetLoader.class);
 
     @Bean
-    @ConditionalOnBean(VectorStore.class)
-    ApplicationRunner finqaIngestor(VectorStore vectorStore, ObjectMapper objectMapper,
+    ApplicationRunner finqaIngestor(ObjectProvider<VectorStore> vectorStoreProvider, ObjectMapper objectMapper,
                                      Environment env, MeterRegistry meterRegistry) {
         return args -> {
             boolean enabled = env.getProperty("finqa.ingest.enabled", Boolean.class, true);
             if (!enabled) {
                 log.info("FinQA ingestion disabled (finqa.ingest.enabled=false) — skipping.");
+                return;
+            }
+
+            VectorStore vectorStore = vectorStoreProvider.getIfAvailable();
+            if (vectorStore == null) {
+                log.info("FinQA ingestion skipped because no VectorStore is configured.");
                 return;
             }
 

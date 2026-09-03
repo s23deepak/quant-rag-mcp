@@ -1,17 +1,21 @@
 package com.example.finqa.analysis;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import com.example.finqa.external.CompanySymbolMatch;
 import com.example.finqa.external.FinancialStatementResult;
+import com.example.finqa.external.MarketQuote;
 import com.example.finqa.synthetic.ExtractedFinancialValue;
 import com.example.finqa.synthetic.SyntheticFilingEvidence;
 import com.example.finqa.synthetic.SyntheticFilingRetrievalTool;
 import com.example.finqa.synthetic.SyntheticFinancialValueExtractionTool;
+import com.example.finqa.tools.CompanySymbolTool;
 import com.example.finqa.tools.FinancialStatementTool;
 import com.example.finqa.tools.FinancialMathTools;
+import com.example.finqa.tools.MarketDataTool;
 
 import org.springframework.stereotype.Service;
 
@@ -25,6 +29,8 @@ public class AgentOrchestratorService {
     private final FinancialStatementTool financialStatementTool;
     private final FinancialStatementEvidenceAdapter financialStatementEvidenceAdapter;
     private final FinancialMathTools mathTools;
+    private final MarketDataTool marketDataTool;
+    private final CompanySymbolTool companySymbolTool;
     private final AgentEvaluatorService evaluatorService;
     private final AgentResponseComposer responseComposer;
 
@@ -36,6 +42,8 @@ public class AgentOrchestratorService {
             FinancialStatementTool financialStatementTool,
             FinancialStatementEvidenceAdapter financialStatementEvidenceAdapter,
             FinancialMathTools mathTools,
+            MarketDataTool marketDataTool,
+            CompanySymbolTool companySymbolTool,
             AgentEvaluatorService evaluatorService,
             AgentResponseComposer responseComposer) {
         this.sessionService = sessionService;
@@ -45,6 +53,8 @@ public class AgentOrchestratorService {
         this.financialStatementTool = financialStatementTool;
         this.financialStatementEvidenceAdapter = financialStatementEvidenceAdapter;
         this.mathTools = mathTools;
+        this.marketDataTool = marketDataTool;
+        this.companySymbolTool = companySymbolTool;
         this.evaluatorService = evaluatorService;
         this.responseComposer = responseComposer;
     }
@@ -104,6 +114,7 @@ public class AgentOrchestratorService {
             }
             switch (step.type()) {
                 case "resolve" -> executedPlan.add(executeSymbolResolutionStep(step, turnToolCalls));
+                case "quote" -> executedPlan.add(executeQuoteStep(step, session, turnToolCalls, turnWarnings));
                 case "retrieve" -> executedPlan.add(executeRetrievalStep(step, plan, session, turnToolCalls, turnWarnings));
                 case "extract" -> executedPlan.add(executeExtractionStep(step, plan, session, turnToolCalls));
                 case "calculate" -> executedPlan.add(executeCalculationStep(
@@ -142,7 +153,7 @@ public class AgentOrchestratorService {
                 turnToolCalls,
                 calculationTrace,
                 evaluation,
-                nextActions(evaluation));
+                List.of());
     }
 
     private AgentPlanStep executeRetrievalStep(
@@ -210,6 +221,9 @@ public class AgentOrchestratorService {
             List<CalculationTrace> turnCalculationTrace) {
 
         String ticker = tickerFromStep(step);
+        if (AgentCapabilityRegistry.PE_RATIO.equals(plan.metric())) {
+            return executePeRatioCalculationStep(step, plan, session, turnToolCalls, turnCalculationTrace, ticker);
+        }
         String company = session.evidenceFor(ticker, plan.startYear(), plan.endYear()).stream()
                 .findFirst()
                 .map(SyntheticFilingEvidence::company)
@@ -315,20 +329,115 @@ public class AgentOrchestratorService {
         return step.withStatus("complete");
     }
 
+    private AgentPlanStep executePeRatioCalculationStep(
+            AgentPlanStep step,
+            AgentPlan plan,
+            AgentSession session,
+            List<AgentToolCall> turnToolCalls,
+            List<CalculationTrace> turnCalculationTrace,
+            String ticker) {
+
+        MarketQuote quote = session.quoteFor(ticker).orElse(null);
+        Double eps = session.findValue(ticker, plan.endYear(), "eps")
+                .map(ExtractedFinancialValue::value)
+                .orElse(null);
+        if (quote == null || quote.price() == null || !"ok".equals(quote.status()) || eps == null) {
+            return step.withStatus("blocked");
+        }
+
+        String company = session.evidenceFor(ticker, plan.startYear(), plan.endYear()).stream()
+                .findFirst()
+                .map(SyntheticFilingEvidence::company)
+                .orElse(ticker);
+        long started = System.nanoTime();
+        double peRatio = mathTools.calculatePeRatio(quote.price(), eps);
+        long durationMs = elapsedMs(started);
+        List<NumberEntry> inputs = List.of(
+                new NumberEntry("marketPricePerShare", quote.price()),
+                new NumberEntry("earningsPerShare", eps));
+        CalculationTrace trace = new CalculationTrace(
+                "calculate-pe-ratio",
+                "Market Price per Share / Earnings Per Share",
+                inputs,
+                peRatio);
+        turnCalculationTrace.add(trace);
+        session.addCalculationTrace(trace);
+        turnToolCalls.add(new AgentToolCall(
+                "calculate-pe-ratio",
+                Map.of(
+                        "ticker", ticker,
+                        "marketPricePerShare", quote.price(),
+                        "earningsPerShare", eps,
+                        "fiscalYear", plan.endYear()),
+                Map.of("result", peRatio),
+                "complete",
+                durationMs));
+        session.storeMetric(new AgentMetricResult(
+                company,
+                ticker,
+                "P/E ratio",
+                "latest using FY" + plan.endYear() + " EPS",
+                "calculate-pe-ratio",
+                peRatio,
+                "x",
+                inputs));
+        return step.withStatus("complete");
+    }
+
+    private AgentPlanStep executeQuoteStep(
+            AgentPlanStep step,
+            AgentSession session,
+            List<AgentToolCall> turnToolCalls,
+            List<String> turnWarnings) {
+
+        String ticker = tickerFromStep(step);
+        long started = System.nanoTime();
+        MarketQuote quote = marketDataTool.getMarketQuote(ticker);
+        long durationMs = elapsedMs(started);
+        session.storeQuote(quote);
+        if (!"ok".equals(quote.status())) {
+            turnWarnings.add("Market quote " + quote.status() + ": " + quote.message());
+        }
+        Map<String, Object> output = new LinkedHashMap<>();
+        output.put("status", quote.status());
+        output.put("price", quote.price());
+        output.put("currency", quote.currency());
+        output.put("source", quote.source());
+        output.put("asOf", quote.asOf());
+        output.put("freshness", quote.freshness());
+        turnToolCalls.add(new AgentToolCall(
+                "get-market-quote",
+                Map.of("symbol", ticker),
+                output,
+                "ok".equals(quote.status()) ? "complete" : "warning",
+                durationMs));
+        return step.withStatus("ok".equals(quote.status()) ? "complete" : "blocked");
+    }
+
     private AgentPlanStep executeSymbolResolutionStep(
             AgentPlanStep step,
             List<AgentToolCall> turnToolCalls) {
 
         String ticker = tickerFromStep(step);
         long started = System.nanoTime();
+        CompanySymbolMatch match = companySymbolTool.searchCompanySymbols(ticker);
         long durationMs = elapsedMs(started);
+        Map<String, Object> output = new LinkedHashMap<>();
+        output.put("company", match.company());
+        output.put("symbol", match.symbol());
+        output.put("exchange", match.exchange());
+        output.put("provider", match.provider());
+        output.put("status", match.status());
+        output.put("confidence", match.confidence());
+        output.put("message", match.message());
+        boolean resolved = match.resolved() && ticker.equalsIgnoreCase(match.symbol());
         turnToolCalls.add(new AgentToolCall(
                 "search-company-symbols",
                 Map.of("query", ticker),
-                Map.of("symbol", ticker, "status", "resolved"),
-                "complete",
+                output,
+                resolved ? "complete" : "warning",
                 durationMs));
-        return step.withStatus("complete");
+        return step.withStatus(resolved ? "complete" : "blocked");
     }
 
     private AgentPlanStep executeFinancialStatementRetrievalStep(
@@ -383,13 +492,6 @@ public class AgentOrchestratorService {
                 .flatMap(ticker -> session.valuesFor(
                         ticker, plan.startYear(), plan.endYear(), plan.requiredFields()).stream())
                 .toList();
-    }
-
-    private List<String> nextActions(AgentEvaluation evaluation) {
-        if (!evaluation.warnings().isEmpty()) {
-            return List.of("Resolve evaluator warnings before using this workflow for broader analysis.");
-        }
-        return List.of("Ask a follow-up comparison question using the same session id.");
     }
 
     private String tickerFromStep(AgentPlanStep step) {

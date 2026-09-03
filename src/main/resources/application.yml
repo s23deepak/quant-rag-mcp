@@ -6,6 +6,15 @@ spring:
     name: quant-rag-mcp
 
   ai:
+    model:
+      chat: ${SPRING_AI_CHAT_MODEL_PROVIDER:ollama}
+      embedding: ${SPRING_AI_EMBEDDING_MODEL_PROVIDER:ollama}
+      audio:
+        speech: none
+        transcription: none
+      image: none
+      moderation: none
+
     # ---------------------------------------------------------------------------
     # MCP Server: Streamable HTTP on WebMVC. Endpoint: http://localhost:8080/mcp
     # ---------------------------------------------------------------------------
@@ -49,10 +58,6 @@ spring:
           host: ${CHROMA_HOST:http://localhost}
           port: ${CHROMA_PORT:8000}
 
-  graphql:
-    graphiql:
-      enabled: true
-
 # ---------------------------------------------------------------------------
 # FinQA dataset ingestion
 #   Place train.json (the FinQA train split) at: data/finqa/train.json
@@ -92,8 +97,16 @@ assistant:
     llm:
       enabled: ${ASSISTANT_LLM_ROUTING_ENABLED:true}
       timeout-ms: ${ASSISTANT_LLM_ROUTING_TIMEOUT_MS:10000}
+  calculation:
+    llm:
+      enabled: ${ASSISTANT_LLM_CALCULATION_ENABLED:true}
+      timeout-ms: ${ASSISTANT_LLM_CALCULATION_TIMEOUT_MS:10000}
 
 agent:
+  planning:
+    llm:
+      enabled: ${AGENT_LLM_PLANNING_ENABLED:true}
+      timeout-ms: ${AGENT_LLM_PLANNING_TIMEOUT_MS:10000}
   sessions:
     path: ${AGENT_SESSION_PATH:${user.dir}/data/agent-sessions}
 
@@ -101,10 +114,10 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,loggers,metrics
+        include: ${MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE:health,info}
   endpoint:
     health:
-      show-details: always
+      show-details: ${MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS:never}
 
 logging:
   level:

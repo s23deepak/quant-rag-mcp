@@ -123,13 +123,6 @@ function appendResearch(research, response) {
     }
     article.appendChild(trace);
 
-    if (research.nextActions && research.nextActions.length > 0) {
-        const detail = document.createElement("p");
-        detail.className = "next-actions";
-        detail.textContent = `Next: ${research.nextActions.join(" ")}`;
-        article.appendChild(detail);
-    }
-
     conversation.appendChild(article);
     article.scrollIntoView({ block: "end", behavior: "smooth" });
 }
@@ -175,13 +168,6 @@ function appendAgent(agent, response) {
         trace.appendChild(line("Warnings", agent.evaluation.warnings.join(" ")));
     }
     article.appendChild(trace);
-
-    if (agent.nextActions && agent.nextActions.length > 0) {
-        const detail = document.createElement("p");
-        detail.className = "next-actions";
-        detail.textContent = `Next: ${agent.nextActions.join(" ")}`;
-        article.appendChild(detail);
-    }
 
     conversation.appendChild(article);
     article.scrollIntoView({ block: "end", behavior: "smooth" });

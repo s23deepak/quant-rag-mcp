@@ -5,8 +5,6 @@ import java.util.LinkedHashMap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import com.example.finqa.external.CompanySymbolMatch;
 import com.example.finqa.synthetic.SyntheticFilingRepository;
@@ -21,12 +19,6 @@ import org.springframework.stereotype.Service;
 public class AssistantChatRouterService {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(AssistantChatRouterService.class);
-
-    private static final Pattern NUMBER_PATTERN = Pattern.compile("[-+]?\\$?\\d[\\d,]*(?:\\.\\d+)?%?");
-    private static final Pattern YEAR_PATTERN = Pattern.compile("\\b(19\\d{2}|20\\d{2})\\b");
-    private static final Pattern COMPANY_PROFITABILITY_PATTERN = Pattern.compile(
-            "\\b(?:analyze|research|evaluate)\\s+([A-Za-z][A-Za-z0-9&.'-]*(?:\\s+[A-Za-z][A-Za-z0-9&.'-]*){0,4})\\s+profitability\\b",
-            Pattern.CASE_INSENSITIVE);
 
     private final PromptAnalysisService promptAnalysisService;
     private final ResearchCopilotService researchCopilotService;
@@ -82,6 +74,10 @@ public class AssistantChatRouterService {
         LOGGER.info("Assistant request routed by LLM classifier to workflow={} reason={}",
                 decision.normalizedWorkflow(),
                 decision.reason());
+        if ("calculation".equals(decision.normalizedWorkflow()) && shouldUseResearch(prompt)) {
+            return AssistantChatResponse.research(researchCopilotService.research(prompt))
+                    .withRoute("deterministic", "Corrected LLM route: analysis/trend prompt requires research workflow.");
+        }
         AssistantRouteToolContext toolContext = executeRouteToolCalls(decision);
         AssistantChatResponse response = switch (decision.normalizedWorkflow()) {
             case "agent" -> AssistantChatResponse.agent(agentOrchestratorService.chat(
@@ -158,56 +154,20 @@ public class AssistantChatRouterService {
 
     private boolean shouldUseResearch(String prompt) {
         String lower = prompt.toLowerCase(Locale.ROOT);
-        if (!isProfitabilityIntent(lower)) {
+        if (!FinancialPromptParser.isProfitabilityIntent(prompt)) {
             return false;
         }
-        int financialNumberCount = financialNumberCount(prompt);
+        int financialNumberCount = FinancialPromptParser.financialNumberCount(prompt);
         return financialNumberCount >= 4
-                || (financialNumberCount >= 2 && hasYear(prompt))
+                || (financialNumberCount >= 2 && FinancialPromptParser.hasYear(prompt))
                 || lower.contains("trend")
                 || lower.contains("research")
                 || lower.contains("analyze");
     }
 
     private boolean isCompanyProfitabilityPrompt(String prompt) {
-        return hasYear(prompt)
-                && financialNumberCount(prompt) == 0
-                && COMPANY_PROFITABILITY_PATTERN.matcher(prompt).find();
-    }
-
-    private boolean isProfitabilityIntent(String lower) {
-        return lower.contains("profit")
-                || lower.contains("operating margin")
-                || lower.contains("ebitda margin")
-                || lower.contains("roe")
-                || lower.contains("return on equity")
-                || lower.contains("eps")
-                || lower.contains("earnings per share");
-    }
-
-    private int financialNumberCount(String prompt) {
-        Matcher matcher = NUMBER_PATTERN.matcher(prompt);
-        int count = 0;
-        while (matcher.find()) {
-            String rawToken = matcher.group();
-            String token = rawToken
-                    .replace("$", "")
-                    .replace(",", "")
-                    .replace("%", "");
-            double value = Double.parseDouble(token);
-            if (!isYear(rawToken, value)) {
-                count++;
-            }
-        }
-        return count;
-    }
-
-    private boolean hasYear(String prompt) {
-        return YEAR_PATTERN.matcher(prompt).find();
-    }
-
-    private boolean isYear(String rawToken, double value) {
-        String digitsOnly = rawToken.replaceAll("[^0-9]", "");
-        return digitsOnly.length() == 4 && value >= 1900 && value <= 2099;
+        return FinancialPromptParser.hasYear(prompt)
+                && FinancialPromptParser.financialNumberCount(prompt) == 0
+                && FinancialPromptParser.companyProfitabilityTarget(prompt).isPresent();
     }
 }

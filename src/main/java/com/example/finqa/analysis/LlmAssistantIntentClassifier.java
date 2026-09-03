@@ -137,8 +137,9 @@ public class LlmAssistantIntentClassifier implements AssistantIntentClassifier {
                 The application will execute the tool call and use the tool result as the symbol source of truth.
 
                 Choose agent when the user asks about a named public or synthetic company, ticker,
-                external fundamentals, profitability over years, or follow-up comparisons such as
-                "compare this with Samsung" or "what about Microsoft".
+                external fundamentals, profitability over years, valuation metrics such as P/E ratio,
+                or follow-up comparisons such as "compare this with Samsung", "what about Microsoft",
+                or "compare P/E ratio".
 
                 Choose research when the user supplies the financial statement numbers inside the
                 prompt and asks for an analysis, trend, memo, or profitability explanation.
@@ -154,6 +155,8 @@ public class LlmAssistantIntentClassifier implements AssistantIntentClassifier {
                 Response: {"workflow":"agent","reason":"named company profitability over fiscal years","toolCalls":[{"tool":"search-company-symbols","arguments":{"query":"Apple"}}]}
                 User: Compare this with Samsung
                 Response: {"workflow":"agent","reason":"follow-up company comparison","toolCalls":[{"tool":"search-company-symbols","arguments":{"query":"Samsung"}}]}
+                User: Compare P/E ratio
+                Response: {"workflow":"agent","reason":"follow-up valuation comparison","toolCalls":[]}
                 User: Calculate current ratio with current assets 300 and current liabilities 150
                 Response: {"workflow":"calculation","reason":"direct metric calculation with supplied numbers","toolCalls":[]}
                 """;

@@ -2,7 +2,9 @@ package com.example.finqa.analysis;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
+import com.example.finqa.synthetic.SyntheticFilingEvidence;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import org.junit.jupiter.api.Test;
@@ -49,5 +51,26 @@ class AgentSessionServiceTest {
         service.rememberUserMessage("demo-memory", "Analyze Acme profitability.");
 
         assertThat(service.chatMemoryMessages("demo-memory")).isEmpty();
+    }
+
+    @Test
+    void save_toleratesEvidenceWithMissingMemoryMetadata() {
+        AgentSessionService service = new AgentSessionService(new ObjectMapper(), sessionDirectory);
+        AgentSession session = service.getOrCreate("nullable-evidence-session");
+        session.storeEvidence(List.of(new SyntheticFilingEvidence(
+                "DOC-1",
+                "Synthetic Company",
+                null,
+                null,
+                "annual_report",
+                "snippet",
+                Map.of())));
+
+        service.save(session);
+        AgentSession reloaded = service.getOrCreate("nullable-evidence-session");
+
+        assertThat(reloaded.knownTickers()).isEmpty();
+        assertThat(reloaded.knownYears()).isEmpty();
+        assertThat(reloaded.snapshot().evidence()).hasSize(1);
     }
 }

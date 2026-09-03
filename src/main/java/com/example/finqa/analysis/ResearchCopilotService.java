@@ -5,8 +5,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import com.example.finqa.tools.FinancialMathTools;
 
@@ -14,9 +12,6 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class ResearchCopilotService {
-
-    private static final Pattern NUMBER_PATTERN = Pattern.compile("[-+]?\\$?\\d[\\d,]*(?:\\.\\d+)?%?");
-    private static final Pattern YEAR_PATTERN = Pattern.compile("\\b(19\\d{2}|20\\d{2})\\b");
 
     private final FinancialMathTools mathTools;
 
@@ -31,13 +26,13 @@ public class ResearchCopilotService {
         }
 
         String lower = normalizedPrompt.toLowerCase(Locale.ROOT);
-        if (!isProfitabilityIntent(lower)) {
+        if (!FinancialPromptParser.isProfitabilityIntent(normalizedPrompt)) {
             return unsupported(normalizedPrompt);
         }
 
         ResearchMetric metric = detectMetric(lower);
-        List<Double> values = extractFinancialNumbers(normalizedPrompt);
-        List<String> periods = extractPeriods(normalizedPrompt);
+        List<Double> values = FinancialPromptParser.financialNumbers(normalizedPrompt);
+        List<String> periods = FinancialPromptParser.yearStrings(normalizedPrompt);
         int requiredValues = metric.inputs().size();
 
         if (values.size() < requiredValues) {
@@ -105,16 +100,7 @@ public class ResearchCopilotService {
                 evaluation,
                 traces,
                 List.of(),
-                nextActions(metricResults));
-    }
-
-    private boolean isProfitabilityIntent(String lower) {
-        return lower.contains("profit")
-                || lower.contains("margin")
-                || lower.contains("roe")
-                || lower.contains("return on equity")
-                || lower.contains("eps")
-                || lower.contains("earnings per share");
+                List.of());
     }
 
     private ResearchMetric detectMetric(String lower) {
@@ -128,37 +114,6 @@ public class ResearchCopilotService {
             return ResearchMetric.EPS;
         }
         return ResearchMetric.OPERATING_MARGIN;
-    }
-
-    private List<Double> extractFinancialNumbers(String prompt) {
-        Matcher matcher = NUMBER_PATTERN.matcher(prompt);
-        List<Double> numbers = new ArrayList<>();
-        while (matcher.find()) {
-            String rawToken = matcher.group();
-            String token = rawToken
-                    .replace("$", "")
-                    .replace(",", "")
-                    .replace("%", "");
-            double value = Double.parseDouble(token);
-            if (!isYear(rawToken, value)) {
-                numbers.add(value);
-            }
-        }
-        return numbers;
-    }
-
-    private boolean isYear(String rawToken, double value) {
-        String digitsOnly = rawToken.replaceAll("[^0-9]", "");
-        return digitsOnly.length() == 4 && value >= 1900 && value <= 2099;
-    }
-
-    private List<String> extractPeriods(String prompt) {
-        Matcher matcher = YEAR_PATTERN.matcher(prompt);
-        List<String> years = new ArrayList<>();
-        while (matcher.find()) {
-            years.add(matcher.group());
-        }
-        return years;
     }
 
     private ResearchResponse missingInputs(String prompt, ResearchMetric metric, int valueCount) {
@@ -287,15 +242,6 @@ public class ResearchCopilotService {
             return String.format(Locale.ROOT, "$%.2f", metric.result());
         }
         return String.format(Locale.ROOT, "%.2f", metric.result());
-    }
-
-    private List<String> nextActions(List<ResearchMetricResult> metrics) {
-        if (metrics.size() < 2) {
-            return List.of("Add another period to produce a trend comparison.");
-        }
-        return List.of(
-                "Validate the extracted figures against source filings.",
-                "Add qualitative context from filings or earnings commentary.");
     }
 
     private List<NumberEntry> numberEntries(Map<String, Double> extractedNumbers) {

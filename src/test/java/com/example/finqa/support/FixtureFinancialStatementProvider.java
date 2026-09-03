@@ -54,6 +54,25 @@ public class FixtureFinancialStatementProvider implements FinancialStatementProv
         };
     }
 
+    public static FixtureFinancialStatementProvider openAiTickerCollision() {
+        return new FixtureFinancialStatementProvider(List.of()) {
+            @Override
+            public List<CompanySymbolMatch> searchSymbols(String query) {
+                if ("OpenAI".equalsIgnoreCase(query)) {
+                    return List.of(new CompanySymbolMatch(
+                            "One AI Inc.",
+                            "OAIW",
+                            "NASDAQ",
+                            name(),
+                            "resolved",
+                            0.95,
+                            "Fixture candidate that should not be accepted for OpenAI."));
+                }
+                return super.searchSymbols(query);
+            }
+        };
+    }
+
     @Override
     public String name() {
         return "Fixture";

@@ -10,7 +10,8 @@ import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 /**
@@ -24,15 +25,19 @@ import org.springframework.stereotype.Component;
  * Program-of-Thought pattern: <em>retrieve → extract → compute</em>.
  */
 @Component
-@ConditionalOnBean(VectorStore.class)
 public class FinQARagTool {
 
-    private final VectorStore vectorStore;
+    private final ObjectProvider<VectorStore> vectorStoreProvider;
     private final MeterRegistry meterRegistry;
 
-    public FinQARagTool(VectorStore vectorStore, MeterRegistry meterRegistry) {
-        this.vectorStore = vectorStore;
+    @Autowired
+    public FinQARagTool(ObjectProvider<VectorStore> vectorStoreProvider, MeterRegistry meterRegistry) {
+        this.vectorStoreProvider = vectorStoreProvider;
         this.meterRegistry = meterRegistry;
+    }
+
+    FinQARagTool(VectorStore vectorStore, MeterRegistry meterRegistry) {
+        this(fixedVectorStoreProvider(vectorStore), meterRegistry);
     }
 
     @McpTool(
@@ -48,6 +53,10 @@ public class FinQARagTool {
 
         Timer.Sample sample = Timer.start(meterRegistry);
         try {
+            VectorStore vectorStore = vectorStoreProvider.getIfAvailable();
+            if (vectorStore == null) {
+                return "FinQA vector retrieval is unavailable because no VectorStore is configured.";
+            }
             SearchRequest request = SearchRequest.builder()
                     .query(query)
                     .topK(3)
@@ -76,5 +85,29 @@ public class FinQARagTool {
         } finally {
             sample.stop(meterRegistry.timer("mcp.tool.duration", "tool", "retrieve-finqa-context"));
         }
+    }
+
+    private static ObjectProvider<VectorStore> fixedVectorStoreProvider(VectorStore vectorStore) {
+        return new ObjectProvider<>() {
+            @Override
+            public VectorStore getObject(Object... args) {
+                return vectorStore;
+            }
+
+            @Override
+            public VectorStore getIfAvailable() {
+                return vectorStore;
+            }
+
+            @Override
+            public VectorStore getIfUnique() {
+                return vectorStore;
+            }
+
+            @Override
+            public VectorStore getObject() {
+                return vectorStore;
+            }
+        };
     }
 }

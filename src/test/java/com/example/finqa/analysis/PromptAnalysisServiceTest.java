@@ -1,5 +1,7 @@
 package com.example.finqa.analysis;
 
+import java.util.Map;
+
 import com.example.finqa.tools.FinancialMathTools;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
@@ -10,7 +12,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PromptAnalysisServiceTest {
 
     private final PromptAnalysisService service = new PromptAnalysisService(
-            new FinancialMathTools(new SimpleMeterRegistry()));
+            new FinancialMathTools(new SimpleMeterRegistry()),
+            this::interpret);
 
     @Test
     void analyze_calculatesOperatingMarginFromPrompt() {
@@ -33,5 +36,58 @@ class PromptAnalysisServiceTest {
         assertThat(response.status()).isEqualTo("needs_input");
         assertThat(response.metric()).isEqualTo("Quick ratio");
         assertThat(response.missingInputs()).containsExactly("inventory", "currentLiabilities");
+    }
+
+    @Test
+    void analyze_usesNamedLlmInputsInsteadOfPromptNumberOrder() {
+        AnalysisResponse response = service.analyze(
+                "Current liabilities are 150 and current assets are 300. Calculate the current ratio.");
+
+        assertThat(response.status()).isEqualTo("complete");
+        assertThat(response.result()).isEqualTo(2.0);
+        assertThat(response.extractedNumbers())
+                .containsExactly(new NumberEntry("currentAssets", 300.0), new NumberEntry("currentLiabilities", 150.0));
+    }
+
+    @Test
+    void analyze_requiresLlmInterpreter() {
+        PromptAnalysisService unavailableService = new PromptAnalysisService(
+                new FinancialMathTools(new SimpleMeterRegistry()),
+                ignored -> CalculationPromptInterpretation.unavailable("No LLM in test."));
+
+        AnalysisResponse response = unavailableService.analyze(
+                "Calculate current ratio with current assets 300 and current liabilities 150");
+
+        assertThat(response.status()).isEqualTo("needs_input");
+        assertThat(response.missingInputs()).containsExactly("LLM calculation interpreter");
+    }
+
+    private CalculationPromptInterpretation interpret(String prompt) {
+        if (prompt.contains("operating income 25")) {
+            return new CalculationPromptInterpretation(
+                    "operating_margin",
+                    Map.of("operatingIncome", 25.0, "netSales", 100.0),
+                    "complete",
+                    "test interpretation");
+        }
+        if (prompt.contains("quick ratio")) {
+            return new CalculationPromptInterpretation(
+                    "quick_ratio",
+                    Map.of("currentAssets", 300.0),
+                    "needs_input",
+                    "test interpretation");
+        }
+        if (prompt.contains("Current liabilities are 150")) {
+            return new CalculationPromptInterpretation(
+                    "current_ratio",
+                    Map.of("currentLiabilities", 150.0, "currentAssets", 300.0),
+                    "complete",
+                    "test interpretation");
+        }
+        return new CalculationPromptInterpretation(
+                "current_ratio",
+                Map.of("currentAssets", 300.0, "currentLiabilities", 150.0),
+                "complete",
+                "test interpretation");
     }
 }

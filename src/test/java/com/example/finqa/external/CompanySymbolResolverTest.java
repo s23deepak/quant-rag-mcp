@@ -47,6 +47,18 @@ class CompanySymbolResolverTest {
     }
 
     @Test
+    void resolve_doesNotGuessTickerForOpenAi() {
+        CompanySymbolMatch match = new CompanySymbolResolver(
+                Map.of(),
+                FixtureFinancialStatementProvider.openAiTickerCollision())
+                .resolve("OpenAI");
+
+        assertThat(match.status()).isEqualTo("missing_symbol");
+        assertThat(match.symbol()).isNull();
+        assertThat(match.message()).contains("not publicly traded");
+    }
+
+    @Test
     void resolve_usesDeterministicAliasForSamsung() {
         CompanySymbolMatch match = new CompanySymbolResolver(
                 Map.of("samsung", "005930.KS"),

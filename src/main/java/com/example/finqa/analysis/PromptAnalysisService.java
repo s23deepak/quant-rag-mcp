@@ -1,12 +1,9 @@
 package com.example.finqa.analysis;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import com.example.finqa.tools.FinancialMathTools;
 
@@ -15,12 +12,12 @@ import org.springframework.stereotype.Service;
 @Service
 public class PromptAnalysisService {
 
-    private static final Pattern NUMBER_PATTERN = Pattern.compile("[-+]?\\$?\\d[\\d,]*(?:\\.\\d+)?%?");
-
     private final FinancialMathTools mathTools;
+    private final CalculationPromptInterpreter promptInterpreter;
 
-    public PromptAnalysisService(FinancialMathTools mathTools) {
+    public PromptAnalysisService(FinancialMathTools mathTools, CalculationPromptInterpreter promptInterpreter) {
         this.mathTools = mathTools;
+        this.promptInterpreter = promptInterpreter;
     }
 
     public AnalysisResponse analyze(String prompt) {
@@ -30,21 +27,25 @@ public class PromptAnalysisService {
                     "Ask a financial calculation question and include the needed numbers.");
         }
 
-        Metric metric = detectMetric(normalizedPrompt);
+        CalculationPromptInterpretation interpretation = promptInterpreter.interpret(normalizedPrompt);
+        if (interpretation == null || "needs_configuration".equalsIgnoreCase(nullToBlank(interpretation.status()))) {
+            return missing(normalizedPrompt, null, List.of("LLM calculation interpreter"),
+                    "I need the LLM calculation interpreter to identify the metric and inputs before calculating.");
+        }
+
+        Metric metric = Metric.from(interpretation.metric());
         if (metric == null) {
             return missing(normalizedPrompt, null, List.of("supported metric"),
                     "I can calculate operating margin, debt-to-equity, current ratio, quick ratio, ROE, percentage change, EPS, P/E ratio, and EBITDA margin.");
         }
 
-        List<Double> values = extractNumbers(normalizedPrompt);
-        if (values.size() < metric.inputs().size()) {
-            return missing(normalizedPrompt, metric, metric.inputs().subList(values.size(), metric.inputs().size()),
+        Map<String, Double> extractedNumbers = validatedInputs(metric, interpretation.inputs());
+        List<String> missingInputs = metric.inputs().stream()
+                .filter(input -> !extractedNumbers.containsKey(input))
+                .toList();
+        if (!missingInputs.isEmpty()) {
+            return missing(normalizedPrompt, metric, missingInputs,
                     "I found the metric, but need more numbers to calculate it.");
-        }
-
-        Map<String, Double> extractedNumbers = new LinkedHashMap<>();
-        for (int i = 0; i < metric.inputs().size(); i++) {
-            extractedNumbers.put(metric.inputs().get(i), values.get(i));
         }
 
         double result = calculate(metric, extractedNumbers);
@@ -71,50 +72,16 @@ public class PromptAnalysisService {
                 missingInputs);
     }
 
-    private Metric detectMetric(String prompt) {
-        String lower = prompt.toLowerCase(Locale.ROOT);
-        if (lower.contains("operating margin")) {
-            return Metric.OPERATING_MARGIN;
+    private Map<String, Double> validatedInputs(Metric metric, Map<String, Double> interpretedInputs) {
+        Map<String, Double> extractedNumbers = new LinkedHashMap<>();
+        Map<String, Double> inputs = interpretedInputs == null ? Map.of() : interpretedInputs;
+        for (String input : metric.inputs()) {
+            Double value = inputs.get(input);
+            if (value != null) {
+                extractedNumbers.put(input, value);
+            }
         }
-        if (lower.contains("debt") && lower.contains("equity")) {
-            return Metric.DEBT_TO_EQUITY;
-        }
-        if (lower.contains("quick ratio") || lower.contains("acid-test") || lower.contains("acid test")) {
-            return Metric.QUICK_RATIO;
-        }
-        if (lower.contains("current ratio")) {
-            return Metric.CURRENT_RATIO;
-        }
-        if (lower.contains("return on equity") || lower.contains("roe")) {
-            return Metric.ROE;
-        }
-        if (lower.contains("percentage change") || lower.contains("percent change") || lower.contains("growth")) {
-            return Metric.PERCENTAGE_CHANGE;
-        }
-        if (lower.contains("earnings per share") || lower.contains("eps")) {
-            return Metric.EPS;
-        }
-        if (lower.contains("p/e") || lower.contains("pe ratio") || lower.contains("price-to-earnings")
-                || lower.contains("price to earnings")) {
-            return Metric.PE_RATIO;
-        }
-        if (lower.contains("ebitda margin")) {
-            return Metric.EBITDA_MARGIN;
-        }
-        return null;
-    }
-
-    private List<Double> extractNumbers(String prompt) {
-        Matcher matcher = NUMBER_PATTERN.matcher(prompt);
-        List<Double> numbers = new ArrayList<>();
-        while (matcher.find()) {
-            String token = matcher.group()
-                    .replace("$", "")
-                    .replace(",", "")
-                    .replace("%", "");
-            numbers.add(Double.parseDouble(token));
-        }
-        return numbers;
+        return extractedNumbers;
     }
 
     private double calculate(Metric metric, Map<String, Double> values) {
@@ -187,6 +154,22 @@ public class PromptAnalysisService {
         String answer(double result) {
             return answerFormatter.apply(result);
         }
+
+        static Metric from(String value) {
+            String normalized = value == null ? "" : value.trim().toLowerCase(Locale.ROOT).replace("-", "_");
+            return switch (normalized) {
+                case "operating_margin" -> OPERATING_MARGIN;
+                case "debt_to_equity" -> DEBT_TO_EQUITY;
+                case "current_ratio" -> CURRENT_RATIO;
+                case "quick_ratio" -> QUICK_RATIO;
+                case "roe", "return_on_equity" -> ROE;
+                case "percentage_change" -> PERCENTAGE_CHANGE;
+                case "eps", "earnings_per_share" -> EPS;
+                case "pe_ratio", "p_e_ratio", "price_to_earnings" -> PE_RATIO;
+                case "ebitda_margin" -> EBITDA_MARGIN;
+                default -> null;
+            };
+        }
     }
 
     private List<NumberEntry> numberEntries(Map<String, Double> extractedNumbers) {
@@ -194,5 +177,9 @@ public class PromptAnalysisService {
                 .stream()
                 .map(entry -> new NumberEntry(entry.getKey(), entry.getValue()))
                 .toList();
+    }
+
+    private String nullToBlank(String value) {
+        return value == null ? "" : value;
     }
 }

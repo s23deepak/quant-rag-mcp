@@ -31,6 +31,7 @@ logs/
 .env.local
 application-local.yml
 src/main/resources/application-local.yml
+src/main/resources/application-wafer.yml
 
 # Local data — FinQA dataset lives here but is NOT committed
 data/finqa/*.json

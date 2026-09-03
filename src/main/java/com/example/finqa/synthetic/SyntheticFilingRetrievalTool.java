@@ -22,7 +22,7 @@ import org.springframework.stereotype.Component;
 public class SyntheticFilingRetrievalTool {
 
     private final SyntheticFilingRepository repository;
-    private final VectorStore vectorStore;
+    private final ObjectProvider<VectorStore> vectorStoreProvider;
     private final MeterRegistry meterRegistry;
 
     @Autowired
@@ -30,11 +30,13 @@ public class SyntheticFilingRetrievalTool {
             SyntheticFilingRepository repository,
             MeterRegistry meterRegistry,
             ObjectProvider<VectorStore> vectorStoreProvider) {
-        this(repository, meterRegistry, vectorStoreProvider.getIfAvailable());
+        this.repository = repository;
+        this.meterRegistry = meterRegistry;
+        this.vectorStoreProvider = vectorStoreProvider;
     }
 
     public SyntheticFilingRetrievalTool(SyntheticFilingRepository repository, MeterRegistry meterRegistry) {
-        this(repository, meterRegistry, (VectorStore) null);
+        this(repository, meterRegistry, fixedVectorStoreProvider(null));
     }
 
     SyntheticFilingRetrievalTool(
@@ -43,7 +45,31 @@ public class SyntheticFilingRetrievalTool {
             VectorStore vectorStore) {
         this.repository = repository;
         this.meterRegistry = meterRegistry;
-        this.vectorStore = vectorStore;
+        this.vectorStoreProvider = fixedVectorStoreProvider(vectorStore);
+    }
+
+    private static ObjectProvider<VectorStore> fixedVectorStoreProvider(VectorStore vectorStore) {
+        return new ObjectProvider<>() {
+            @Override
+            public VectorStore getObject(Object... args) {
+                return vectorStore;
+            }
+
+            @Override
+            public VectorStore getIfAvailable() {
+                return vectorStore;
+            }
+
+            @Override
+            public VectorStore getIfUnique() {
+                return vectorStore;
+            }
+
+            @Override
+            public VectorStore getObject() {
+                return vectorStore;
+            }
+        };
     }
 
     @McpTool(
@@ -74,7 +100,17 @@ public class SyntheticFilingRetrievalTool {
             String query,
             List<SyntheticFilingEvidence> repositoryMatches) {
 
-        if (vectorStore == null || repositoryMatches.isEmpty()) {
+        if (repositoryMatches.isEmpty()) {
+            return repositoryMatches;
+        }
+
+        VectorStore vectorStore;
+        try {
+            vectorStore = vectorStoreProvider.getIfAvailable();
+        } catch (RuntimeException ex) {
+            return repositoryMatches;
+        }
+        if (vectorStore == null) {
             return repositoryMatches;
         }
 

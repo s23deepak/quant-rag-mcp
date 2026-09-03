@@ -27,11 +27,19 @@ public class AgentResponseComposer {
             String source = "external-fundamentals".equals(plan.dataSource())
                     ? "external fundamentals"
                     : "the available synthetic filings";
-            String answer = "I could not calculate the requested profitability trend from " + source + ".";
+            String answer = "I could not calculate the requested "
+                    + metricLabel(plan)
+                    + " from "
+                    + source
+                    + ".";
             if (!evaluation.warnings().isEmpty()) {
                 answer += " Caveat: " + String.join(" ", evaluation.warnings());
             }
             return answer;
+        }
+
+        if (AgentCapabilityRegistry.VALUATION_COMPARISON.equals(plan.intent())) {
+            return composeValuationComparison(metrics, evaluation);
         }
 
         List<AgentMetricResult> trendMetrics = metrics.stream()
@@ -96,6 +104,52 @@ public class AgentResponseComposer {
 
     private String format(Double value) {
         return String.format(Locale.ROOT, "%.2f", value);
+    }
+
+    private String composeValuationComparison(List<AgentMetricResult> metrics, AgentEvaluation evaluation) {
+        List<AgentMetricResult> peMetrics = metrics.stream()
+                .filter(metric -> "P/E ratio".equals(metric.metric()))
+                .sorted(Comparator.comparing(AgentMetricResult::ticker))
+                .toList();
+        if (peMetrics.isEmpty()) {
+            String answer = "I could not calculate P/E ratio from the available evidence.";
+            if (!evaluation.warnings().isEmpty()) {
+                answer += " Caveat: " + String.join(" ", evaluation.warnings());
+            }
+            return answer;
+        }
+        if (peMetrics.size() > 1) {
+            Optional<AgentMetricResult> lowest = peMetrics.stream()
+                    .min(Comparator.comparing(AgentMetricResult::result));
+            String comparison = peMetrics.stream()
+                    .map(metric -> metric.ticker() + " P/E " + format(metric.result()) + "x")
+                    .collect(Collectors.joining("; "));
+            String answer = lowest.map(metric -> companyName(metric)
+                            + " has the lower P/E ratio. " + comparison + ".")
+                    .orElse(comparison + ".");
+            if (!"passed".equals(evaluation.status())) {
+                answer += " Caveat: " + String.join(" ", evaluation.warnings());
+            }
+            return answer;
+        }
+        AgentMetricResult metric = peMetrics.get(0);
+        String answer = companyName(metric)
+                + " P/E ratio is "
+                + format(metric.result())
+                + "x based on latest market price and "
+                + metric.period()
+                + ".";
+        if (!"passed".equals(evaluation.status())) {
+            answer += " Caveat: " + String.join(" ", evaluation.warnings());
+        }
+        return answer;
+    }
+
+    private String metricLabel(AgentPlan plan) {
+        if (AgentCapabilityRegistry.VALUATION_COMPARISON.equals(plan.intent())) {
+            return "valuation comparison";
+        }
+        return "profitability trend";
     }
 
     private String companyName(AgentMetricResult metric) {

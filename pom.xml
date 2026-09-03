@@ -42,10 +42,10 @@
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
 
-        <!-- GraphQL API for clients that prefer typed query access -->
+        <!-- Validate public REST inputs before they reach workflow services. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-graphql</artifactId>
+            <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
 
         <!-- Jackson (Spring Boot 4 no longer pulls it transitively from starter-web) -->
@@ -66,16 +66,30 @@
             <artifactId>spring-ai-starter-vector-store-chroma</artifactId>
         </dependency>
 
-        <!-- Embedding + Chat model (Ollama — fully local, no API key needed) -->
+        <!-- Local chat + embeddings (Ollama — fully local, no API key needed) -->
         <dependency>
             <groupId>org.springframework.ai</groupId>
             <artifactId>spring-ai-starter-model-ollama</artifactId>
+        </dependency>
+
+        <!-- Hosted OpenAI-compatible chat providers, including Wafer Pass -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-model-openai</artifactId>
         </dependency>
 
         <!-- Bootstrap metadata: health, info, loggers -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
+        <!-- Local development restart/live reload support -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-devtools</artifactId>
+            <scope>runtime</scope>
+            <optional>true</optional>
         </dependency>
 
         <!-- Configuration metadata -->
